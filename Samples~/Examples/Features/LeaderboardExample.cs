@@ -1,7 +1,9 @@
 using System;
 using UnityEngine;
 using PM.horizOn.Cloud.Core;
+using PM.horizOn.Cloud.Enums;
 using PM.horizOn.Cloud.Manager;
+using PM.horizOn.Cloud.Objects.Network.Responses;
 
 namespace PM.horizOn.Cloud.Examples.Features
 {
@@ -9,7 +11,8 @@ namespace PM.horizOn.Cloud.Examples.Features
     /// Minimal example: Leaderboards.
     ///
     /// What it does: connects, signs in anonymously, submits a score, then reads the
-    /// top entries and the current player rank.
+    /// top entries and the current player rank. With a scheduled board key set, it also reads
+    /// the previous period's top entries and claims the player's rank reward when available.
     /// Setup: import the SDK, set your API key via Window > horizOn > Config Importer,
     /// then attach this script to an empty GameObject and press Play.
     /// Expected Debug.Log output: "Score submitted: <n>", a list of top entries,
@@ -19,6 +22,9 @@ namespace PM.horizOn.Cloud.Examples.Features
     /// </summary>
     public class LeaderboardExample : MonoBehaviour
     {
+        [Tooltip("Optional key of a board with a weekly or monthly schedule (scoring periods and rank rewards).")]
+        [SerializeField] private string periodBoardKey = "";
+
         private async void Start()
         {
             try
@@ -60,10 +66,54 @@ namespace PM.horizOn.Cloud.Examples.Features
                 {
                     Debug.Log($"[LeaderboardExample] Your rank: {rank.position} (score {rank.score})");
                 }
+
+                if (!string.IsNullOrEmpty(periodBoardKey))
+                {
+                    await ShowPeriodsAndClaimReward(periodBoardKey);
+                }
             }
             catch (Exception e)
             {
                 Debug.LogError($"[LeaderboardExample] Unexpected error: {e.Message}");
+            }
+        }
+
+        private static async System.Threading.Tasks.Task ShowPeriodsAndClaimReward(string boardKey)
+        {
+            var leaderboards = LeaderboardManager.Instance;
+
+            var last = await leaderboards.GetTop(5, boardKey: boardKey, period: LeaderboardPeriod.Previous);
+            if (last != null)
+            {
+                Debug.Log($"[LeaderboardExample] Previous period ({leaderboards.LastPeriod?.start} to {leaderboards.LastPeriod?.end}): {last.Count} entries");
+            }
+            else if (leaderboards.LastErrorCode == LeaderboardErrorCodes.NoPreviousPeriod)
+            {
+                Debug.Log("[LeaderboardExample] The board has no previous period yet");
+            }
+
+            var reward = await leaderboards.GetReward(boardKey);
+            if (!reward.IsSuccess)
+            {
+                Debug.LogWarning($"[LeaderboardExample] Reward status failed: {reward.ErrorCode}");
+                return;
+            }
+
+            Debug.Log($"[LeaderboardExample] Reward status: {reward.Data.status} (rank {reward.Data.rank})");
+            if (!reward.Data.IsAvailable) return;
+
+            // Only the board key is sent: the server derives rank and amounts. Safe to retry.
+            var claim = await leaderboards.ClaimReward(boardKey);
+            if (claim.IsSuccess)
+            {
+                foreach (var value in claim.Data.reward.values)
+                {
+                    Debug.Log($"[LeaderboardExample] Reward {value.key}: +{value.amount}{(claim.Data.alreadyClaimed ? " (already claimed)" : "")}");
+                }
+            }
+            else
+            {
+                Debug.LogWarning($"[LeaderboardExample] Claim failed: {claim.ErrorCode}");
             }
         }
     }

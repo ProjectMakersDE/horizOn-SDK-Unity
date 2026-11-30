@@ -13,4 +13,14 @@ namespace PM.horizOn.Cloud.Objects.Network.Requests
         public long score;
         public string leaderboardKey;
     }
+
+    /// <summary>
+    /// Request object for claiming the rank reward of the previous period. Carries only the player:
+    /// the server derives rank and amounts, the client never sends them.
+    /// </summary>
+    [Serializable]
+    public class LeaderboardRewardClaimRequest
+    {
+        public string userId;
+    }
 }

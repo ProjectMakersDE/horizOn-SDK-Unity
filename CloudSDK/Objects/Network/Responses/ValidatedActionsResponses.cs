@@ -531,6 +531,13 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// </summary>
         public const string PlayerBanned = "PLAYER_BANNED";
 
+        /// <summary>
+        /// The run started in a scoring period whose standings are already final (409, TASK-1168).
+        /// Checked before the ticket is used, so the run is kept, but submitting it to that board fails
+        /// the same way: call DiscardRun and start a new run. Not retried.
+        /// </summary>
+        public const string PeriodClosed = "PERIOD_CLOSED";
+
         // Evidence upload (Part 3). Only EVIDENCE_HASH_MISMATCH and NETWORK_ERROR may be retried.
 
         /// <summary>The log is not valid standard base64 (400). Final.</summary>
