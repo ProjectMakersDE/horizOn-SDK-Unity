@@ -389,15 +389,14 @@ namespace PM.horizOn.Cloud.Manager
                 return new LeaderboardRewardClaimResult { ErrorCode = LastErrorCode, Error = LastErrorCode };
             }
 
-            // Adopt the complete balance snapshot like an Inbox claim; a session or cache change in flight wins.
-            if (values.CacheEpoch != valuesEpoch || !values.AcceptServerState(userId, data.playerValues))
-            {
-                LastErrorCode = "STALE_RESPONSE";
-                HorizonApp.Log.Warning("Leaderboard reward claimed, but the balance snapshot was stale (claim again to refresh, it credits nothing twice)");
-                return new LeaderboardRewardClaimResult { ErrorCode = LastErrorCode, Error = LastErrorCode };
-            }
-
-            data.playerValues = values.CurrentState;
+            // The server credited the reward, so the claim is a success either way. Adopt the complete
+            // balance snapshot like an Inbox claim; a session or cache change in flight wins, and then
+            // playerValuesApplied tells the game to reload its player values.
+            data.playerValuesApplied = values.CacheEpoch == valuesEpoch && values.AcceptServerState(userId, data.playerValues);
+            if (data.playerValuesApplied)
+                data.playerValues = values.CurrentState;
+            else
+                HorizonApp.Log.Warning("Leaderboard reward claimed, but the local player values were not updated (reload them)");
             LastErrorCode = null;
             HorizonApp.Log.Info(data.alreadyClaimed
                 ? $"Leaderboard reward already claimed (rank {data.reward.rank})"

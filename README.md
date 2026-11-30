@@ -319,7 +319,9 @@ older servers keep working. The previous period needs a board key (`BOARD_KEY_RE
 otherwise, no request) and answers `NO_PREVIOUS_PERIOD` when the board has none. Every read sets
 `LastPeriod` (null for a board without schedule). `GetReward` and `ClaimReward` need a signed in
 player and send the session. A claim sends only the player: the server derives rank and amounts.
-It is safe to retry, a repeat claim returns `alreadyClaimed: true` and credits nothing. Failure
+It is safe to retry, a repeat claim returns `alreadyClaimed: true` and credits nothing. A successful
+claim always means the reward is credited; `playerValuesApplied` is false when the local player
+values changed while the claim was in flight and were left alone, so reload them. Failure
 codes (`ErrorCode` of the result and `LastErrorCode`): `NO_REWARD` (404), `REWARD_NOT_FINAL` (409,
 try again after `finalAt`), `REWARD_CONFLICT` (409, a parallel claim, retry is fine) and
 `RATE_LIMITED` once the SDK's own 429 retries are used up. An unclaimed reward expires when the
