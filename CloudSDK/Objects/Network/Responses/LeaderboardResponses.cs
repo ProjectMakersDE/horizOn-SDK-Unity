@@ -245,6 +245,13 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
 
         /// <summary>The player's balances after the claim (also adopted by <c>PlayerValuesManager.CurrentState</c>).</summary>
         public PlayerValuesState playerValues;
+
+        /// <summary>
+        /// True when <c>PlayerValuesManager.CurrentState</c> adopted <see cref="playerValues"/>. False when
+        /// the local player values changed while the claim was in flight (other user, newer state): the
+        /// reward is still credited, reload the player values. Set by the SDK, not sent by the server.
+        /// </summary>
+        [System.NonSerialized] public bool playerValuesApplied;
     }
 
     public class LeaderboardRewardResult

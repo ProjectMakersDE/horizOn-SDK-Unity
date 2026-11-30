@@ -1383,6 +1383,8 @@ if (reward.IsSuccess && reward.Data.status == LeaderboardRewardStatuses.Availabl
     {
         // Balances after the claim, also in PlayerValuesManager.Instance.CurrentState
         var balances = claim.Data.playerValues.values;
+        // false: the local player values changed in flight and were left alone, reload them
+        bool applied = claim.Data.playerValuesApplied;
     }
     else if (claim.ErrorCode == LeaderboardErrorCodes.RewardConflict)
     {

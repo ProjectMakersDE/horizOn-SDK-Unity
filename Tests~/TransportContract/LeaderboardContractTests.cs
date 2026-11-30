@@ -156,6 +156,7 @@ internal static class LeaderboardContractTests
         Check(claim.IsSuccess && !claim.Data.alreadyClaimed && claim.Data.reward.claimedAt == "2026-11-30T01:00:00Z" && session, "claim success");
         Check(url == "/api/v1/app/leaderboards/weekly/reward/claim" && sent is LeaderboardRewardClaimRequest request && request.userId == User, "claim sends only the user");
         Check(values.CurrentState.revision == 2 && values.CurrentState.values[0].balance == 600 && claim.Data.playerValues.values[0].balance == 600, "claim updates player values state");
+        Check(claim.Data.playerValuesApplied, "claim reports adopted player values");
 
         // Repeat claim.
         Answer(NetworkResponse<LeaderboardRewardClaimResponse>.Success(LeaderboardJson.Claim("{\"reward\":" + claimedReward + ",\"alreadyClaimed\":true,\"playerValues\":" + State(3, 600) + "}")));
@@ -164,7 +165,8 @@ internal static class LeaderboardContractTests
 
         // A stale snapshot never moves the balance back.
         Answer(NetworkResponse<LeaderboardRewardClaimResponse>.Success(LeaderboardJson.Claim("{\"reward\":" + claimedReward + ",\"alreadyClaimed\":true,\"playerValues\":" + State(1, 100) + "}")));
-        Check(!(await manager.ClaimReward("weekly")).IsSuccess && values.CurrentState.values[0].balance == 600, "stale claim snapshot refused");
+        var stale = await manager.ClaimReward("weekly");
+        Check(stale.IsSuccess && !stale.Data.playerValuesApplied && values.CurrentState.values[0].balance == 600, "stale claim snapshot is not adopted, claim still succeeds");
 
         // Error codes.
         foreach (var (status, code) in new[] { (404L, LeaderboardErrorCodes.NoReward), (409L, LeaderboardErrorCodes.RewardNotFinal), (409L, LeaderboardErrorCodes.RewardConflict) })
