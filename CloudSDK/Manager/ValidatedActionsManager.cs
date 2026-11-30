@@ -291,6 +291,11 @@ namespace PM.horizOn.Cloud.Manager
                     // Checked before the ticket is used: the run stays, but this board refuses the player.
                     HorizonApp.Log.Error($"Validated submit refused: the player is banned from this leaderboard (run {run.runId} kept, call DiscardRun or submit without a board)");
                 }
+                else if (LastErrorCode == ValidatedActionsErrorCodes.PeriodClosed)
+                {
+                    // Checked before the ticket is used: the run's scoring period is final, it can never count there.
+                    HorizonApp.Log.Error($"Validated submit refused: the scoring period of run {run.runId} is closed (call DiscardRun and start a new run)");
+                }
                 else
                 {
                     HorizonApp.Log.Error($"Validated submit failed ({LastErrorCode}): {response.Error}");

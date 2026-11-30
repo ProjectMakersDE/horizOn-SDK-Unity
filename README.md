@@ -285,6 +285,46 @@ When `SubmitScore` returns `false`, `LeaderboardManager.Instance.LastErrorCode` 
 `VALIDATED_SUBMIT_REQUIRED` means the board only accepts validated runs (see Validated
 Actions); it is not retried. `ListBoards()` returns `validatedOnly` for every board.
 
+#### Scoring periods and rank rewards
+
+A board can run in weekly or monthly periods and pay player values to the best ranks of the
+period that ended. `ListBoards()` returns `period` for such a board (null otherwise): `type`
+(`CONTINUOUS`, `WEEKLY`, `MONTHLY`), `weekday`, `monthDay` (0 is the last day), `hour` (UTC,
+unset values are `-1`), `current` and `previous` (`start`, `end`, `finalAt`, `standingsFinal`),
+the reward tiers `rewards`, `previousRewards` and `nextRewards` (`from`, `to`, `values`) and
+`tieRule` (`SHARED_RANK`: equal scores share a rank, 1, 1, 3).
+
+```csharp
+var leaderboards = LeaderboardManager.Instance;
+
+// Standings of the period that ended last (default is LeaderboardPeriod.Current)
+var last = await leaderboards.GetTop(10, boardKey: "weekly", period: LeaderboardPeriod.Previous);
+if (last == null && leaderboards.LastErrorCode == LeaderboardErrorCodes.NoPreviousPeriod) { /* first period */ }
+Debug.Log($"{leaderboards.LastPeriod?.start} to {leaderboards.LastPeriod?.end}");
+
+// Rank reward of the previous period: NONE, PENDING, AVAILABLE or CLAIMED
+var reward = await leaderboards.GetReward("weekly");
+if (reward.IsSuccess && reward.Data.IsAvailable)
+{
+    var claim = await leaderboards.ClaimReward("weekly");
+    if (claim.IsSuccess)
+    {
+        // claim.Data.reward.values were credited; PlayerValuesManager.Instance.CurrentState is updated
+    }
+}
+```
+
+`GetTop`, `GetRank` and `GetAround` take `period:`; `LeaderboardPeriod.Current` sends nothing, so
+older servers keep working. The previous period needs a board key (`BOARD_KEY_REQUIRED`
+otherwise, no request) and answers `NO_PREVIOUS_PERIOD` when the board has none. Every read sets
+`LastPeriod` (null for a board without schedule). `GetReward` and `ClaimReward` need a signed in
+player and send the session. A claim sends only the player: the server derives rank and amounts.
+It is safe to retry, a repeat claim returns `alreadyClaimed: true` and credits nothing. Failure
+codes (`ErrorCode` of the result and `LastErrorCode`): `NO_REWARD` (404), `REWARD_NOT_FINAL` (409,
+try again after `finalAt`), `REWARD_CONFLICT` (409, a parallel claim, retry is fine) and
+`RATE_LIMITED` once the SDK's own 429 retries are used up. An unclaimed reward expires when the
+following period ends (`claimableUntil`).
+
 ### Cloud Saves
 
 Sign in before saving or loading. JSON and binary operations send the current player's
@@ -466,7 +506,9 @@ and `DiscardRun()` when the player quits. Error codes are listed in
 `ValidatedActionsErrorCodes`. A player banned from the board gets `PLAYER_BANNED` (403) from
 `SubmitValidated` and from `LeaderboardManager.SubmitScore`; the validated run is kept (the ban
 is checked before the ticket is used), but the same board refuses it again, so call
-`DiscardRun()`.
+`DiscardRun()`. A run that started in a scoring period whose standings are already
+final gets `PERIOD_CLOSED` (409); the run is kept but can never count there, so call
+`DiscardRun()` and start a new run.
 
 #### Run start context and sus runs
 
