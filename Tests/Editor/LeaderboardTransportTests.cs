@@ -5,9 +5,11 @@ using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PM.horizOn.Cloud.Core;
+using PM.horizOn.Cloud.Enums;
 using PM.horizOn.Cloud.Manager;
 using PM.horizOn.Cloud.Objects.Data;
 using PM.horizOn.Cloud.Objects.Network.Requests;
+using PM.horizOn.Cloud.Objects.Network.Responses;
 using PM.horizOn.Cloud.Service;
 using UnityEngine;
 
@@ -55,7 +57,7 @@ namespace PM.horizOn.Cloud.Tests
             _listener?.Close();
             foreach (var gameObject in UnityEngine.Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None))
             {
-                if (gameObject.name == "[UserManager]" || gameObject.name == "[LeaderboardManager]")
+                if (gameObject.name == "[UserManager]" || gameObject.name == "[LeaderboardManager]" || gameObject.name == "[PlayerValuesManager]")
                 {
                     UnityEngine.Object.DestroyImmediate(gameObject);
                 }
@@ -104,6 +106,111 @@ namespace PM.horizOn.Cloud.Tests
             Task completed = await Task.WhenAny(unexpectedRequest, Task.Delay(350));
             Assert.That(completed, Is.Not.SameAs(unexpectedRequest),
                 "SubmitScore sent a network request even though no user session existed");
+        }
+
+        private const string AvailableReward =
+            "{\"status\":\"AVAILABLE\",\"period\":{\"start\":\"2026-11-23T00:00:00Z\",\"end\":\"2026-11-30T00:00:00Z\",\"finalAt\":\"2026-11-30T00:05:00Z\",\"standingsFinal\":true}," +
+            "\"rank\":2,\"values\":[{\"key\":\"gold\",\"amount\":500}],\"claimableUntil\":\"2026-12-07T00:00:00Z\"}";
+
+        private static string ValuesState(long revision, long gold) =>
+            "{\"userId\":\"user-720\",\"day\":\"2026-11-30\",\"definitionVersion\":1,\"revision\":" + revision +
+            ",\"values\":[{\"key\":\"gold\",\"balance\":" + gold + ",\"earnedToday\":0,\"dailyCap\":null}]," +
+            "\"operationWindow\":{\"serverTime\":\"2026-11-30T00:00:0" + revision + "Z\",\"oldestAcceptedAt\":\"2026-10-30T00:00:00Z\"}}";
+
+        private static string ClaimBody(bool alreadyClaimed, long revision) =>
+            "{\"reward\":" + AvailableReward.Replace("AVAILABLE", "CLAIMED").Replace("\"claimableUntil\":\"2026-12-07T00:00:00Z\"", "\"claimedAt\":\"2026-11-30T01:00:00Z\"") +
+            ",\"alreadyClaimed\":" + (alreadyClaimed ? "true" : "false") + ",\"playerValues\":" + ValuesState(revision, 600) + "}";
+
+        [Test]
+        public async Task GetTop_SendsPeriodOnlyForPrevious_AndSurfacesNoPreviousPeriod()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            var current = LeaderboardManager.Instance.GetTop(5, useCache: false, boardKey: "weekly");
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/top?userId=user-720&limit=5"));
+            await Respond(context, 200, "{\"entries\":[{\"position\":1,\"username\":\"a\",\"score\":9},{\"position\":1,\"username\":\"b\",\"score\":9}]," +
+                                        "\"period\":{\"start\":\"2026-11-30T00:00:00Z\",\"end\":\"2026-12-07T00:00:00Z\"}}");
+            var entries = await current;
+            Assert.That(entries.Count, Is.EqualTo(2));
+            Assert.That(entries[1].position, Is.EqualTo(1));
+            Assert.That(LeaderboardManager.Instance.LastPeriod.end, Is.EqualTo("2026-12-07T00:00:00Z"));
+
+            incoming = _listener.GetContextAsync();
+            var previous = LeaderboardManager.Instance.GetTop(5, useCache: false, boardKey: "weekly", period: LeaderboardPeriod.Previous);
+            context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/top?userId=user-720&limit=5&period=previous"));
+            await Respond(context, 404, "{\"status\":404,\"error\":\"Not Found\",\"code\":\"NO_PREVIOUS_PERIOD\",\"message\":\"No previous period\",\"path\":\"/x\"}");
+            Assert.That(await previous, Is.Null);
+            Assert.That(LeaderboardManager.Instance.LastErrorCode, Is.EqualTo(LeaderboardErrorCodes.NoPreviousPeriod));
+        }
+
+        [Test]
+        public async Task GetRewardAndClaimReward_UseSession_SendOnlyUser_AndUpdatePlayerValues()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            var status = LeaderboardManager.Instance.GetReward("weekly");
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.HttpMethod, Is.EqualTo("GET"));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/reward?userId=user-720"));
+            Assert.That(context.Request.Headers["Authorization"], Is.EqualTo("Bearer session-token-720"));
+            await Respond(context, 200, AvailableReward);
+            var reward = await status;
+            Assert.That(reward.IsSuccess, Is.True);
+            Assert.That(reward.Data.status, Is.EqualTo(LeaderboardRewardStatuses.Available));
+            Assert.That(reward.Data.rank, Is.EqualTo(2));
+            Assert.That(reward.Data.values[0].amount, Is.EqualTo(500));
+            Assert.That(reward.Data.period.standingsFinal, Is.True);
+
+            incoming = _listener.GetContextAsync();
+            var claim = LeaderboardManager.Instance.ClaimReward("weekly");
+            context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            string body;
+            using (var reader = new StreamReader(context.Request.InputStream)) body = await reader.ReadToEndAsync();
+            Assert.That(context.Request.HttpMethod, Is.EqualTo("POST"));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/reward/claim"));
+            Assert.That(context.Request.Headers["Authorization"], Is.EqualTo("Bearer session-token-720"));
+            Assert.That(body, Is.EqualTo("{\"userId\":\"user-720\"}"));
+            await Respond(context, 200, ClaimBody(false, 2));
+            var claimed = await claim;
+            Assert.That(claimed.IsSuccess, Is.True);
+            Assert.That(claimed.Data.alreadyClaimed, Is.False);
+            Assert.That(claimed.Data.reward.claimedAt, Is.EqualTo("2026-11-30T01:00:00Z"));
+            Assert.That(PlayerValuesManager.Instance.CurrentState.values[0].balance, Is.EqualTo(600));
+
+            incoming = _listener.GetContextAsync();
+            var repeat = LeaderboardManager.Instance.ClaimReward("weekly");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200, ClaimBody(true, 3));
+            var replayed = await repeat;
+            Assert.That(replayed.IsSuccess, Is.True);
+            Assert.That(replayed.Data.alreadyClaimed, Is.True);
+            Assert.That(PlayerValuesManager.Instance.CurrentState.revision, Is.EqualTo(3));
+            Assert.That(PlayerValuesManager.Instance.CurrentState.values[0].balance, Is.EqualTo(600));
+        }
+
+        [TestCase(404, "NO_REWARD")]
+        [TestCase(409, "REWARD_NOT_FINAL")]
+        [TestCase(409, "REWARD_CONFLICT")]
+        public async Task ClaimReward_SurfacesServerErrorCodes(int status, string code)
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            var claim = LeaderboardManager.Instance.ClaimReward("weekly");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), status,
+                "{\"status\":" + status + ",\"error\":\"x\",\"code\":\"" + code + "\",\"message\":\"x\",\"path\":\"/x\"}");
+            var result = await claim;
+            Assert.That(result.IsSuccess, Is.False);
+            Assert.That(result.ErrorCode, Is.EqualTo(code));
+            Assert.That(LeaderboardManager.Instance.LastErrorCode, Is.EqualTo(code));
+        }
+
+        private static async Task Respond(HttpListenerContext context, int status, string body)
+        {
+            context.Response.StatusCode = status;
+            context.Response.ContentType = "application/json";
+            using (var writer = new StreamWriter(context.Response.OutputStream))
+            {
+                await writer.WriteAsync(body);
+            }
+            context.Response.Close();
         }
 
         private static void SetCurrentUser(UserData user)

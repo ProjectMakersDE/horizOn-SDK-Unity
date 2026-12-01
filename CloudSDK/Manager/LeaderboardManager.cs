@@ -12,36 +12,39 @@ namespace PM.horizOn.Cloud.Manager
 {
     /// <summary>
     /// Manager for leaderboard functionality.
-    /// Supports score submission, ranking, and leaderboard queries.
+    /// Supports score submission, ranking, leaderboard queries, scoring periods and rank rewards.
     /// </summary>
     public class LeaderboardManager : BaseManager<LeaderboardManager>
     {
         private Dictionary<string, List<SimpleLeaderboardEntry>> _leaderboardCache = new Dictionary<string, List<SimpleLeaderboardEntry>>();
+        private Dictionary<string, LeaderboardPeriodRange> _periodCache = new Dictionary<string, LeaderboardPeriodRange>();
 
         /// <summary>
-        /// Error code of the last failed <see cref="SubmitScore"/>: the server <c>code</c> (for example
+        /// Error code of the last failed leaderboard call: the server <c>code</c> (for example
         /// <c>VALIDATED_SUBMIT_REQUIRED</c> when the board only accepts validated runs, see
-        /// <see cref="ValidatedActionsManager"/>, or <c>PLAYER_BANNED</c> when the player is banned from the
-        /// board), <c>SESSION_REQUIRED</c> when no player is signed in,
+        /// <see cref="ValidatedActionsManager"/>, <c>PLAYER_BANNED</c> when the player is banned from the
+        /// board, or one of <see cref="LeaderboardErrorCodes"/> for periods and rank rewards),
+        /// <c>SESSION_REQUIRED</c> when no player is signed in,
         /// or an HTTP fallback code (see <see cref="ValidatedActionsErrorCodes.FromHttpStatus"/>).
-        /// Null after a successful submit.
+        /// Null after a successful call.
         /// </summary>
         public string LastErrorCode { get; private set; }
 
-        private string BuildEndpoint(string boardKey, string action)
-        {
-            if (string.IsNullOrEmpty(boardKey))
-            {
-                return $"/api/v1/app/leaderboard/{action}";
-            }
+        /// <summary>
+        /// Scoring period of the standings returned by the last successful <see cref="GetTop"/>,
+        /// <see cref="GetAround"/> or <see cref="GetRank"/> (TASK-1168). Null when the board has no schedule.
+        /// </summary>
+        public LeaderboardPeriodRange LastPeriod { get; private set; }
 
-            return $"/api/v1/app/leaderboards/{Uri.EscapeDataString(boardKey)}/{action}";
+        private string BuildCacheKey(string boardKey, string action, int value, LeaderboardPeriod period)
+        {
+            var normalizedBoardKey = string.IsNullOrWhiteSpace(boardKey) ? "default" : boardKey.Trim();
+            return $"{normalizedBoardKey}:{action}:{value}:{period}";
         }
 
-        private string BuildCacheKey(string boardKey, string action, int value)
+        private string ReadErrorCode(long statusCode, string serverCode)
         {
-            var normalizedBoardKey = string.IsNullOrEmpty(boardKey) ? "default" : boardKey;
-            return $"{normalizedBoardKey}:{action}:{value}";
+            return !string.IsNullOrEmpty(serverCode) ? serverCode : ValidatedActionsErrorCodes.FromHttpStatus(statusCode);
         }
 
         /// <summary>
@@ -90,6 +93,7 @@ namespace PM.horizOn.Cloud.Manager
 
                 // Invalidate cache
                 _leaderboardCache.Clear();
+                _periodCache.Clear();
 
                 return true;
             }
@@ -120,8 +124,11 @@ namespace PM.horizOn.Cloud.Manager
         /// <param name="limit">Number of entries to retrieve (max 100)</param>
         /// <param name="useCache">Whether to use cached data if available</param>
         /// <param name="boardKey">Optional board key for multi-board leaderboards</param>
-        /// <returns>List of leaderboard entries, or null if failed</returns>
-        public async Task<List<SimpleLeaderboardEntry>> GetTop(int limit = 10, bool useCache = true, string boardKey = null)
+        /// <param name="period">Scoring period (TASK-1168). <see cref="LeaderboardPeriod.Previous"/> needs a board key;
+        /// a board without a previous period fails with <c>NO_PREVIOUS_PERIOD</c>.</param>
+        /// <returns>List of leaderboard entries, or null if failed (then <see cref="LastErrorCode"/> is set)</returns>
+        public async Task<List<SimpleLeaderboardEntry>> GetTop(int limit = 10, bool useCache = true, string boardKey = null,
+            LeaderboardPeriod period = LeaderboardPeriod.Current)
         {
             if (!PM.horizOn.Cloud.Manager.UserManager.Instance.IsSignedIn)
             {
@@ -135,18 +142,27 @@ namespace PM.horizOn.Cloud.Manager
                 limit = 100;
             }
 
+            string userId = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser.UserId;
+            if (!LeaderboardTransportContract.TryCreateReadEndpoint(
+                    boardKey, "top", $"userId={Uri.EscapeDataString(userId)}&limit={limit}", period,
+                    out string endpoint, out string localError))
+            {
+                LastErrorCode = localError;
+                HorizonApp.Log.Error("The previous period needs a board key");
+                return null;
+            }
+
             // Check cache
-            string cacheKey = BuildCacheKey(boardKey, "top", limit);
+            string cacheKey = BuildCacheKey(boardKey, "top", limit, period);
             if (useCache && _leaderboardCache.ContainsKey(cacheKey))
             {
                 HorizonApp.Events.Publish(EventKeys.CacheHit, cacheKey);
+                LastPeriod = _periodCache.TryGetValue(cacheKey, out var cachedPeriod) ? cachedPeriod : null;
                 return new List<SimpleLeaderboardEntry>(_leaderboardCache[cacheKey]);
             }
 
-            string userId = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser.UserId;
-
             var response = await HorizonApp.Network.GetAsync<AppLeaderboardTopResponse>(
-                $"{BuildEndpoint(boardKey, "top")}?userId={userId}&limit={limit}",
+                endpoint,
                 useSessionToken: false
             );
 
@@ -156,6 +172,9 @@ namespace PM.horizOn.Cloud.Manager
 
                 // Cache the results
                 _leaderboardCache[cacheKey] = entries;
+                _periodCache[cacheKey] = response.Data.period;
+                LastPeriod = response.Data.period;
+                LastErrorCode = null;
 
                 HorizonApp.Log.Info($"Loaded top {entries.Count} entries");
                 HorizonApp.Events.Publish(EventKeys.LeaderboardDataLoaded, entries);
@@ -164,7 +183,8 @@ namespace PM.horizOn.Cloud.Manager
             }
             else
             {
-                HorizonApp.Log.Error($"Failed to get top leaderboard entries: {response.Error}");
+                LastErrorCode = response.IsSuccess ? ValidatedActionsErrorCodes.InvalidResponse : ReadErrorCode(response.StatusCode, response.ErrorCode);
+                HorizonApp.Log.Error($"Failed to get top leaderboard entries ({LastErrorCode}): {response.Error}");
                 return null;
             }
         }
@@ -173,8 +193,9 @@ namespace PM.horizOn.Cloud.Manager
         /// Get the current user's rank in the leaderboard.
         /// </summary>
         /// <param name="boardKey">Optional board key for multi-board leaderboards</param>
-        /// <returns>Rank response, or null if failed</returns>
-        public async Task<AppUserRankResponse> GetRank(string boardKey = null)
+        /// <param name="period">Scoring period (TASK-1168), see <see cref="GetTop"/>.</param>
+        /// <returns>Rank response (with its <c>period</c>), or null if failed (then <see cref="LastErrorCode"/> is set)</returns>
+        public async Task<AppUserRankResponse> GetRank(string boardKey = null, LeaderboardPeriod period = LeaderboardPeriod.Current)
         {
             if (!PM.horizOn.Cloud.Manager.UserManager.Instance.IsSignedIn)
             {
@@ -183,20 +204,31 @@ namespace PM.horizOn.Cloud.Manager
             }
 
             string userId = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser.UserId;
+            if (!LeaderboardTransportContract.TryCreateReadEndpoint(
+                    boardKey, "rank", $"userId={Uri.EscapeDataString(userId)}", period,
+                    out string endpoint, out string localError))
+            {
+                LastErrorCode = localError;
+                HorizonApp.Log.Error("The previous period needs a board key");
+                return null;
+            }
 
             var response = await HorizonApp.Network.GetAsync<AppUserRankResponse>(
-                $"{BuildEndpoint(boardKey, "rank")}?userId={userId}",
+                endpoint,
                 useSessionToken: false
             );
 
             if (response.IsSuccess && response.Data != null)
             {
+                LastPeriod = response.Data.period;
+                LastErrorCode = null;
                 HorizonApp.Log.Info($"User rank: {response.Data.position} (Score: {response.Data.score})");
                 return response.Data;
             }
             else
             {
-                HorizonApp.Log.Error($"Failed to get rank: {response.Error}");
+                LastErrorCode = response.IsSuccess ? ValidatedActionsErrorCodes.InvalidResponse : ReadErrorCode(response.StatusCode, response.ErrorCode);
+                HorizonApp.Log.Error($"Failed to get rank ({LastErrorCode}): {response.Error}");
                 return null;
             }
         }
@@ -207,8 +239,10 @@ namespace PM.horizOn.Cloud.Manager
         /// <param name="range">Number of entries before and after the user (default 10)</param>
         /// <param name="useCache">Whether to use cached data if available</param>
         /// <param name="boardKey">Optional board key for multi-board leaderboards</param>
-        /// <returns>List of leaderboard entries, or null if failed</returns>
-        public async Task<List<SimpleLeaderboardEntry>> GetAround(int range = 10, bool useCache = true, string boardKey = null)
+        /// <param name="period">Scoring period (TASK-1168), see <see cref="GetTop"/>.</param>
+        /// <returns>List of leaderboard entries, or null if failed (then <see cref="LastErrorCode"/> is set)</returns>
+        public async Task<List<SimpleLeaderboardEntry>> GetAround(int range = 10, bool useCache = true, string boardKey = null,
+            LeaderboardPeriod period = LeaderboardPeriod.Current)
         {
             if (!PM.horizOn.Cloud.Manager.UserManager.Instance.IsSignedIn)
             {
@@ -216,18 +250,27 @@ namespace PM.horizOn.Cloud.Manager
                 return null;
             }
 
+            string userId = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser.UserId;
+            if (!LeaderboardTransportContract.TryCreateReadEndpoint(
+                    boardKey, "around", $"userId={Uri.EscapeDataString(userId)}&range={range}", period,
+                    out string endpoint, out string localError))
+            {
+                LastErrorCode = localError;
+                HorizonApp.Log.Error("The previous period needs a board key");
+                return null;
+            }
+
             // Check cache
-            string cacheKey = BuildCacheKey(boardKey, "around", range);
+            string cacheKey = BuildCacheKey(boardKey, "around", range, period);
             if (useCache && _leaderboardCache.ContainsKey(cacheKey))
             {
                 HorizonApp.Events.Publish(EventKeys.CacheHit, cacheKey);
+                LastPeriod = _periodCache.TryGetValue(cacheKey, out var cachedPeriod) ? cachedPeriod : null;
                 return new List<SimpleLeaderboardEntry>(_leaderboardCache[cacheKey]);
             }
 
-            string userId = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser.UserId;
-
             var response = await HorizonApp.Network.GetAsync<AppLeaderboardAroundResponse>(
-                $"{BuildEndpoint(boardKey, "around")}?userId={userId}&range={range}",
+                endpoint,
                 useSessionToken: false
             );
 
@@ -237,6 +280,9 @@ namespace PM.horizOn.Cloud.Manager
 
                 // Cache the results
                 _leaderboardCache[cacheKey] = entries;
+                _periodCache[cacheKey] = response.Data.period;
+                LastPeriod = response.Data.period;
+                LastErrorCode = null;
 
                 HorizonApp.Log.Info($"Loaded {entries.Count} entries around user");
                 HorizonApp.Events.Publish(EventKeys.LeaderboardDataLoaded, entries);
@@ -245,13 +291,15 @@ namespace PM.horizOn.Cloud.Manager
             }
             else
             {
-                HorizonApp.Log.Error($"Failed to get leaderboard entries around user: {response.Error}");
+                LastErrorCode = response.IsSuccess ? ValidatedActionsErrorCodes.InvalidResponse : ReadErrorCode(response.StatusCode, response.ErrorCode);
+                HorizonApp.Log.Error($"Failed to get leaderboard entries around user ({LastErrorCode}): {response.Error}");
                 return null;
             }
         }
 
         /// <summary>
-        /// List all active leaderboard boards for this app.
+        /// List all active leaderboard boards for this app. A board with a scoring schedule carries
+        /// its <c>period</c> (type, roll over, current and previous period, reward tiers).
         /// </summary>
         /// <returns>List of leaderboard boards, or null if failed</returns>
         public async Task<List<LeaderboardBoardResponse>> ListBoards()
@@ -271,11 +319,98 @@ namespace PM.horizOn.Cloud.Manager
         }
 
         /// <summary>
+        /// Rank reward of the previous period for the signed-in player (TASK-1168).
+        /// Check <see cref="LeaderboardRewardStatus.status"/>: only <c>AVAILABLE</c> can be claimed.
+        /// </summary>
+        /// <param name="boardKey">Board key (required)</param>
+        public async Task<LeaderboardRewardResult> GetReward(string boardKey)
+        {
+            var user = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser;
+            if (!LeaderboardTransportContract.TryCreateRewardStatusEndpoint(
+                    user, HorizonApp.Network.GetSessionToken(), boardKey, out string endpoint, out string localError))
+            {
+                LastErrorCode = localError;
+                HorizonApp.Log.Error($"Leaderboard reward not requested ({localError})");
+                return new LeaderboardRewardResult { ErrorCode = localError, Error = localError };
+            }
+
+            var response = await HorizonApp.Network.GetAsync<LeaderboardRewardStatus>(endpoint, useSessionToken: true);
+            if (response.IsSuccess && response.Data != null)
+            {
+                LastErrorCode = null;
+                return new LeaderboardRewardResult { IsSuccess = true, Data = response.Data };
+            }
+
+            LastErrorCode = response.IsSuccess ? ValidatedActionsErrorCodes.InvalidResponse : ReadErrorCode(response.StatusCode, response.ErrorCode);
+            HorizonApp.Log.Error($"Failed to get leaderboard reward ({LastErrorCode}): {response.Error}");
+            return new LeaderboardRewardResult { ErrorCode = LastErrorCode, Error = response.Error ?? LastErrorCode };
+        }
+
+        /// <summary>
+        /// Claim the rank reward of the previous period for the signed-in player (TASK-1168). The
+        /// server derives rank and amounts; only the player is sent. Safe to retry: a repeat claim
+        /// answers <see cref="LeaderboardRewardClaimResponse.alreadyClaimed"/> and credits nothing.
+        /// On success <see cref="PlayerValuesManager.CurrentState"/> holds the returned balances.
+        /// Failure codes: <c>NO_REWARD</c>, <c>REWARD_NOT_FINAL</c>, <c>REWARD_CONFLICT</c> (retry is fine),
+        /// <c>RATE_LIMITED</c> after the SDK's own 429 retries, <c>SESSION_REQUIRED</c>, <c>BOARD_KEY_REQUIRED</c>.
+        /// </summary>
+        /// <param name="boardKey">Board key (required)</param>
+        public async Task<LeaderboardRewardClaimResult> ClaimReward(string boardKey)
+        {
+            var user = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser;
+            if (!LeaderboardTransportContract.TryCreateRewardClaimPlan(
+                    user, HorizonApp.Network.GetSessionToken(), boardKey, out var plan, out string localError))
+            {
+                LastErrorCode = localError;
+                HorizonApp.Log.Error($"Leaderboard reward not claimed ({localError})");
+                return new LeaderboardRewardClaimResult { ErrorCode = localError, Error = localError };
+            }
+
+            string userId = user.UserId;
+            var values = PlayerValuesManager.Instance;
+            long valuesEpoch = values.CacheEpoch;
+            var response = await HorizonApp.Network.PostAsync<LeaderboardRewardClaimResponse>(
+                plan.Endpoint,
+                plan.Request,
+                useSessionToken: plan.UseSessionToken
+            );
+
+            if (!response.IsSuccess)
+            {
+                LastErrorCode = ReadErrorCode(response.StatusCode, response.ErrorCode);
+                HorizonApp.Log.Error($"Leaderboard reward claim failed ({LastErrorCode}): {response.Error}");
+                return new LeaderboardRewardClaimResult { ErrorCode = LastErrorCode, Error = response.Error ?? LastErrorCode };
+            }
+
+            var data = response.Data;
+            if (data == null || data.reward == null || data.playerValues == null)
+            {
+                LastErrorCode = ValidatedActionsErrorCodes.InvalidResponse;
+                return new LeaderboardRewardClaimResult { ErrorCode = LastErrorCode, Error = LastErrorCode };
+            }
+
+            // The server credited the reward, so the claim is a success either way. Adopt the complete
+            // balance snapshot like an Inbox claim; a session or cache change in flight wins, and then
+            // playerValuesApplied tells the game to reload its player values.
+            data.playerValuesApplied = values.CacheEpoch == valuesEpoch && values.AcceptServerState(userId, data.playerValues);
+            if (data.playerValuesApplied)
+                data.playerValues = values.CurrentState;
+            else
+                HorizonApp.Log.Warning("Leaderboard reward claimed, but the local player values were not updated (reload them)");
+            LastErrorCode = null;
+            HorizonApp.Log.Info(data.alreadyClaimed
+                ? $"Leaderboard reward already claimed (rank {data.reward.rank})"
+                : $"Leaderboard reward claimed (rank {data.reward.rank})");
+            return new LeaderboardRewardClaimResult { IsSuccess = true, Data = data };
+        }
+
+        /// <summary>
         /// Clear the leaderboard cache.
         /// </summary>
         public void ClearCache()
         {
             _leaderboardCache.Clear();
+            _periodCache.Clear();
             HorizonApp.Log.Info("Leaderboard cache cleared");
             HorizonApp.Events.Publish(EventKeys.CacheCleared, "Leaderboard");
         }

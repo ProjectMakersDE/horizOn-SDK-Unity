@@ -66,6 +66,10 @@
     <Compile Include="../../CloudSDK/Helper/JsonHelper.cs" Link="Production/JsonHelper.cs" />
     <Compile Include="../../CloudSDK/Objects/Network/Requests/LeaderboardRequests.cs" Link="Production/LeaderboardRequests.cs" />
     <Compile Include="../../CloudSDK/Transport/LeaderboardTransportContract.cs" Link="Production/LeaderboardTransportContract.cs" />
+    <Compile Include="../../CloudSDK/Objects/Network/Responses/LeaderboardResponses.cs" Link="Production/LeaderboardResponses.cs" />
+    <Compile Include="../../CloudSDK/Enums/LeaderboardPeriod.cs" Link="Production/LeaderboardPeriod.cs" />
+    <Compile Include="../../CloudSDK/Helper/LeaderboardJson.cs" Link="Production/LeaderboardJson.cs" />
+    <Compile Include="../../CloudSDK/Manager/LeaderboardManager.cs" Link="Production/LeaderboardManager.cs" />
     <Compile Include="../../CloudSDK/Objects/Network/Requests/GiftCodeRequests.cs" Link="Production/GiftCodeRequests.cs" />
     <Compile Include="../../CloudSDK/Transport/GiftCodeTransportContract.cs" Link="Production/GiftCodeTransportContract.cs" />
     <Compile Include="../../CloudSDK/Objects/Network/Requests/PlayerProfileRequests.cs" Link="Production/PlayerProfileRequests.cs" />

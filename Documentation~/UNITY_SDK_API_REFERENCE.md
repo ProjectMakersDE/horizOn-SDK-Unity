@@ -1337,6 +1337,67 @@ var nearby = await LeaderboardManager.Instance.GetAround(5, useCache: false);
 
 ---
 
+### Scoring Periods and Rank Rewards
+
+Boards with a weekly or monthly schedule keep the standings of the current and the previous
+period and can pay player values to ranks of the previous period.
+
+**Reads**: `GET /api/v1/app/leaderboards/{boardKey}/top|rank|around?...&period=previous`.
+Without `period` the current period is read. Responses carry `period: {start, end}` (ISO 8601,
+UTC) for scheduled boards. Without a previous period the server answers `404` with code
+`NO_PREVIOUS_PERIOD`.
+
+**Board list**: every scheduled board in `GET /api/v1/app/leaderboards` carries
+`period: {type, weekday, monthDay, hour, current, previous, rewards, previousRewards, nextRewards, tieRule}`.
+
+**Reward status**: `GET /api/v1/app/leaderboards/{boardKey}/reward?userId=` (Bearer session)
+returns `{status, period, rank, values, finalAt, claimableUntil, claimedAt}` with `status` one of
+`NONE`, `PENDING`, `AVAILABLE`, `CLAIMED`.
+
+**Claim**: `POST /api/v1/app/leaderboards/{boardKey}/reward/claim` with body `{"userId": "..."}`
+(Bearer session) returns `{reward, alreadyClaimed, playerValues}`. Errors: `404 NO_REWARD`,
+`409 REWARD_NOT_FINAL`, `409 REWARD_CONFLICT`, `429` (retried by the SDK).
+
+#### Unity SDK Usage
+
+```csharp
+using PM.horizOn.Cloud.Enums;
+using PM.horizOn.Cloud.Manager;
+using PM.horizOn.Cloud.Objects.Network.Responses;
+
+var boards = await LeaderboardManager.Instance.ListBoards();
+var weekly = boards?.Find(b => b.key == "weekly");
+if (weekly?.period != null)
+{
+    Debug.Log($"{weekly.period.type}, ends {weekly.period.current?.end}");
+}
+
+var lastWeek = await LeaderboardManager.Instance.GetTop(10, boardKey: "weekly", period: LeaderboardPeriod.Previous);
+var myLastRank = await LeaderboardManager.Instance.GetRank("weekly", LeaderboardPeriod.Previous);
+
+LeaderboardRewardResult reward = await LeaderboardManager.Instance.GetReward("weekly");
+if (reward.IsSuccess && reward.Data.status == LeaderboardRewardStatuses.Available)
+{
+    LeaderboardRewardClaimResult claim = await LeaderboardManager.Instance.ClaimReward("weekly");
+    if (claim.IsSuccess)
+    {
+        // Balances after the claim, also in PlayerValuesManager.Instance.CurrentState
+        var balances = claim.Data.playerValues.values;
+        // false: the local player values changed in flight and were left alone, reload them
+        bool applied = claim.Data.playerValuesApplied;
+    }
+    else if (claim.ErrorCode == LeaderboardErrorCodes.RewardConflict)
+    {
+        // A parallel claim; claiming again is safe and never credits twice
+    }
+}
+```
+
+A validated run whose period standings are already final is refused with `409 PERIOD_CLOSED`
+(`ValidatedActionsErrorCodes.PeriodClosed`); discard the run.
+
+---
+
 ## Player Profile
 
 Base path: `/api/v1/app/player-profile`
