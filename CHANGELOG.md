@@ -1,3 +1,15 @@
+# [1.17.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.16.0...v1.17.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **leaderboard:** reward claim succeeds with playerValuesApplied when the local snapshot is stale (TASK-1168) ([839783c](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/839783c8e89ada77b3d2b6244d291598fa7ec643))
+
+
+### Features
+
+* **leaderboard:** scoring periods and rank rewards (TASK-1168) ([052304e](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/052304e6535dc73bed1ee5f7a8a75a2f0a8e0245))
+
 # [1.16.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.15.1...v1.16.0) (2026-11-24)
 
 
