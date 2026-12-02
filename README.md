@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://horizon.pm">
-    <img src="https://horizon.pm/media/images/og-image.png" alt="horizOn - Game Backend & Live-Ops Dashboard" />
+    <img src=".github/media/sdk-cover.png" alt="horizOn Unity SDK: Your game, connected." />
   </a>
 </p>
 
