@@ -156,7 +156,7 @@ namespace PM.horizOn.Cloud.Service
         public static NetworkResponse<T> Success(T data, long statusCode = 200)
             => new NetworkResponse<T> { IsSuccess = true, Data = data, StatusCode = statusCode };
 
-        public static NetworkResponse<T> Failure(string error, long statusCode, string errorCode = null)
-            => new NetworkResponse<T> { IsSuccess = false, Error = error, StatusCode = statusCode, ErrorCode = errorCode };
+        public static NetworkResponse<T> Failure(string error, long statusCode, string errorCode = null, string errorBody = null)
+            => new NetworkResponse<T> { IsSuccess = false, Error = error, StatusCode = statusCode, ErrorCode = errorCode, ErrorBody = errorBody };
     }
 }

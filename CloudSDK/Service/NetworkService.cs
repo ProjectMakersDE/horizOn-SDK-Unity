@@ -444,6 +444,8 @@ namespace PM.horizOn.Cloud.Service
                         { data = FriendsJson.Snapshot(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(FriendLookup))
                         { data = FriendsJson.Lookup(responseText) as TResponse; }
+                        else if (typeof(TResponse) == typeof(SteamFriendMatchResponse))
+                        { data = FriendsJson.SteamMatch(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(AppLeaderboardTopResponse)) { data = LeaderboardJson.Top(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(AppLeaderboardAroundResponse)) { data = LeaderboardJson.Around(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(AppUserRankResponse)) { data = LeaderboardJson.Rank(responseText) as TResponse; }
@@ -791,7 +793,7 @@ namespace PM.horizOn.Cloud.Service
         private static bool IsPrivatePlayerResponse<T>() => typeof(T) == typeof(ValidateGiftCodeResponse) || typeof(T) == typeof(RedeemGiftCodeResponse) || typeof(T) == typeof(ChatLimitsView) || typeof(T) == typeof(ChatOpened) || typeof(T) == typeof(ChatSynced) || typeof(T) == typeof(ChatSent) || typeof(T) == typeof(ChatOperation) || typeof(T) == typeof(ChatReported)
             || typeof(T) == typeof(InboxSnapshot) || typeof(T) == typeof(InboxClaimResponse)
             || typeof(T) == typeof(LeaderboardRewardStatus) || typeof(T) == typeof(LeaderboardRewardClaimResponse)
-            || typeof(T) == typeof(AchievementsSnapshot) || typeof(T) == typeof(AchievementUnlockResponse) || typeof(T) == typeof(AchievementDeliveryResponse) || typeof(T) == typeof(FriendsSnapshot) || typeof(T) == typeof(FriendLookup)
+            || typeof(T) == typeof(AchievementsSnapshot) || typeof(T) == typeof(AchievementUnlockResponse) || typeof(T) == typeof(AchievementDeliveryResponse) || typeof(T) == typeof(FriendsSnapshot) || typeof(T) == typeof(FriendLookup) || typeof(T) == typeof(SteamFriendMatchResponse)
             || typeof(T) == typeof(MyGroupsView) || typeof(T) == typeof(GroupView) || typeof(T) == typeof(GroupMembersView) || typeof(T) == typeof(GroupPendingSnapshot) || typeof(T) == typeof(GroupMutationView)
             || typeof(T) == typeof(ValidatedRun) || typeof(T) == typeof(ValidatedSubmitResult) || typeof(T) == typeof(PlayerState) || typeof(T) == typeof(EvidenceUploadResult)
             || typeof(T) == typeof(MyMatches) || typeof(T) == typeof(MatchLimitsView) || typeof(T) == typeof(MatchPage) || typeof(T) == typeof(MatchRead) || typeof(T) == typeof(MatchCreated) || typeof(T) == typeof(MatchReported) || typeof(T) == typeof(MatchRankedRunResponse)

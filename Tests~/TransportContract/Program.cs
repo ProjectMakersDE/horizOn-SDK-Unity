@@ -682,3 +682,4 @@ GroupsContractTests.Run();
 ItemsContractTests.Run();
 
 SharedObjectsContractTests.Run();
+await SteamContractTests.Run();

@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 namespace PM.horizOn.Cloud.Objects.Network.Responses
 {
     [Serializable] public class AchievementCondition { public string statisticKey; public long threshold; }
     [Serializable] public class AchievementDefinition
     {
         public string key, name, description, imageUrl, mode;
+        /// <summary>Steam API name of the matching Steam achievement, null when none is set.</summary>
+        public string steamApiName;
         public bool hidden, active;
         public AchievementCondition condition;
         public InboxAttachment rewards;
@@ -29,6 +32,8 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
     {
         public AchievementsSnapshot achievements;
         public string[] newlyUnlocked = Array.Empty<string>();
+        /// <summary>Steam API names of the newly unlocked achievements that have one, in the order of newlyUnlocked.</summary>
+        public string[] newlyUnlockedSteamApiNames = Array.Empty<string>();
         public bool replayed;
         public AchievementDeliveryOutcome[] deliveryResults = Array.Empty<AchievementDeliveryOutcome>();
     }
@@ -50,6 +55,8 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         public AchievementUnlockResponse Data { get; internal set; }
         public string ErrorCode { get; internal set; }
         public string Error { get; internal set; }
+        /// <summary>Steam API names to set with SteamUserStats.SetAchievement. Empty on failure or when none.</summary>
+        public IReadOnlyList<string> NewlyUnlockedSteamApiNames => Data?.newlyUnlockedSteamApiNames ?? Array.Empty<string>();
     }
     public class AchievementDeliveryResult
     {

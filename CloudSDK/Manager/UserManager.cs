@@ -14,8 +14,9 @@ namespace PM.horizOn.Cloud.Manager
     /// <summary>
     /// Manager for user authentication and account management.
     /// Handles signup, signin, email verification, password reset, and session management.
+    /// Steam sign in and linking live in UserManager.Steam.cs.
     /// </summary>
-    public class UserManager : BaseManager<UserManager>
+    public partial class UserManager : BaseManager<UserManager>
     {
         private UserData _currentUser;
 
@@ -389,13 +390,15 @@ namespace PM.horizOn.Cloud.Manager
             }
         }
 
-        // ===== LINK GUEST ACCOUNT =====
+        // ===== LINK ACCOUNT =====
 
         /// <summary>
-        /// Link the signed-in guest (anonymous) account to an email and password.
+        /// Add an email and password to the signed-in account. A guest (anonymous) account becomes an
+        /// email account, a non guest account keeps its sign in method and gains the provider.
         /// The user ID stays the same. The server sends a verification mail and answers
         /// USER_NOT_VERIFIED, which counts as success here; CurrentUser.IsEmailVerified stays false
-        /// until the email is verified.
+        /// until the email is verified. A provider the user already has fails with PROVIDER_ALREADY_SET,
+        /// one owned by another user with PROVIDER_ALREADY_LINKED (via EventKeys.UserLinkFailed).
         /// </summary>
         /// <param name="email">User email</param>
         /// <param name="password">User password</param>
@@ -417,7 +420,7 @@ namespace PM.horizOn.Cloud.Manager
         }
 
         /// <summary>
-        /// Link the signed-in guest (anonymous) account to a Google account.
+        /// Add a Google account to the signed-in account (guest or non guest, see <see cref="LinkEmail"/>).
         /// The user ID stays the same.
         /// </summary>
         /// <param name="googleAuthorizationCode">Google authorization code from Google Sign-In SDK</param>
@@ -440,8 +443,8 @@ namespace PM.horizOn.Cloud.Manager
         }
 
         /// <summary>
-        /// Link the signed-in guest (anonymous) account to an Apple account using a pre-obtained identity token.
-        /// The user ID stays the same.
+        /// Add an Apple account to the signed-in account (guest or non guest, see <see cref="LinkEmail"/>)
+        /// using a pre-obtained identity token. The user ID stays the same.
         /// </summary>
         /// <param name="identityToken">JWT returned by Apple after user consent</param>
         /// <returns>True if the account was linked, false otherwise</returns>
@@ -461,19 +464,27 @@ namespace PM.horizOn.Cloud.Manager
             });
         }
 
+        private async Task<bool> LinkAccount(LinkAccountRequest request) => (await LinkAccountCore(request, false)).IsSuccess;
+
         /// <summary>
-        /// Internal link method. The current session token keeps working; the server deletes the
-        /// guest anonymous token, so the locally stored one is removed on success.
+        /// Internal link method. The current session token keeps working. A guest becomes the linked
+        /// type and its anonymous token, deleted on the server, is removed locally. A non guest keeps its
+        /// sign in method, its cached guest token of an earlier session is left alone.
         /// </summary>
-        private async Task<bool> LinkAccount(LinkAccountRequest request)
+        /// <param name="request">The link request without userId and sessionToken</param>
+        /// <param name="isSteam">Steam: one attempt (a ticket is never reused) and Steam status mapping</param>
+        private async Task<SteamAuthResult> LinkAccountCore(LinkAccountRequest request, bool isSteam)
         {
-            if (!IsSignedIn || !_currentUser.IsAnonymous)
+            if (!IsSignedIn)
             {
-                HorizonApp.Log.Error("Linking requires a signed-in guest account");
-                HorizonApp.Events.Publish(EventKeys.UserLinkFailed, "NOT_GUEST");
-                return false;
+                HorizonApp.Log.Error("Linking requires a signed-in account");
+                // The existing methods keep their NOT_GUEST code for a signed out caller, Steam is new.
+                string signedOutCode = isSteam ? SteamErrorCodes.SessionRequired : "NOT_GUEST";
+                HorizonApp.Events.Publish(EventKeys.UserLinkFailed, signedOutCode);
+                return new SteamAuthResult { ErrorCode = signedOutCode, Error = signedOutCode };
             }
 
+            bool wasGuest = _currentUser.IsAnonymous;
             string linkedUserId = _currentUser.UserId;
             string linkedToken = _currentUser.AccessToken;
             request.userId = linkedUserId;
@@ -481,50 +492,78 @@ namespace PM.horizOn.Cloud.Manager
 
             HorizonApp.Events.Publish(EventKeys.UserLinkRequested, request.type);
 
-            var response = await HorizonApp.Network.PostAsync<AuthResponse>("/api/v1/app/user-management/link", request);
-            _lastAuthStatus = response.Data?.authStatus;
+            var response = isSteam
+                ? await HorizonApp.Network.PostOnceAsync<AuthResponse>(LinkEndpoint, request)
+                : await HorizonApp.Network.PostAsync<AuthResponse>(LinkEndpoint, request);
+            string authStatus = response.Data?.authStatus ?? SteamErrorCodes.AuthStatusOf(response.ErrorBody);
+            _lastAuthStatus = authStatus;
 
             // The session may have been replaced while the request was in flight.
             if (_currentUser == null || _currentUser.UserId != linkedUserId || _currentUser.AccessToken != linkedToken)
-                return false;
+                return new SteamAuthResult { ErrorCode = SteamErrorCodes.SessionChanged, Error = SteamErrorCodes.SessionChanged };
 
             if (response.IsSuccess && response.Data != null &&
                 (response.Data.authStatus == "AUTHENTICATED" || response.Data.authStatus == "USER_NOT_VERIFIED"))
             {
-                // The link response carries no access token: the current one keeps working.
-                _currentUser.Email = response.Data.email ?? string.Empty;
-                _currentUser.AuthType = !string.IsNullOrEmpty(response.Data.appleUserId)
-                    ? "APPLE"
-                    : (!string.IsNullOrEmpty(response.Data.googleId) ? "GOOGLE" : "EMAIL");
-                _currentUser.AppleUserId = response.Data.appleUserId ?? string.Empty;
-                _currentUser.IsPrivateRelayEmail = response.Data.isPrivateRelayEmail;
-                _currentUser.IsEmailVerified = response.Data.isVerified;
-                _currentUser.IsAnonymous = false;
-                _currentUser.AnonymousToken = string.Empty;
+                ApplyLink(response.Data, request.type, wasGuest);
 
-                ClearAnonymousToken();
-                CacheSession();
-
-                HorizonApp.Log.Info($"Guest account linked to {_currentUser.AuthType}: {_currentUser.UserId}");
+                HorizonApp.Log.Info($"Account {_currentUser.UserId} linked to {request.type}");
                 HorizonApp.Events.Publish(EventKeys.UserDataChanged, _currentUser);
                 HorizonApp.Events.Publish(EventKeys.UserLinkSuccess, _currentUser);
 
-                return true;
+                return new SteamAuthResult { IsSuccess = true, UserId = _currentUser.UserId, SteamId = NullIfEmpty(_currentUser.SteamId) };
+            }
+
+            // Prefer the server-reported authStatus (e.g. PROVIDER_ALREADY_SET, INVALID_APPLE_TOKEN),
+            // then the legacy 409 body {"error":"..."} a guest gets for a taken email or provider
+            // (NetworkService reads only "message"), then the generic error.
+            string errorPayload = isSteam
+                ? (response.IsSuccess ? authStatus ?? SteamErrorCodes.InvalidResponse : SteamErrorCodes.ResolveAuth(response.StatusCode, response.ErrorCode, response.ErrorBody))
+                : authStatus ?? SteamErrorCodes.ErrorTextOf(response.ErrorBody) ?? response.Error ?? response.Data?.message ?? "NETWORK_ERROR";
+
+            HorizonApp.Log.Error($"Link failed: {errorPayload}");
+            HorizonApp.Events.Publish(EventKeys.UserLinkFailed, errorPayload);
+
+            return new SteamAuthResult { ErrorCode = errorPayload, Error = response.Error ?? errorPayload };
+        }
+
+        /// <summary>
+        /// Apply a successful link response. The link response carries no access token: the current one keeps working.
+        /// </summary>
+        private void ApplyLink(AuthResponse data, string linkedType, bool wasGuest)
+        {
+            if (wasGuest)
+            {
+                _currentUser.Email = data.email ?? string.Empty;
+                _currentUser.AuthType = linkedType;
+                _currentUser.AppleUserId = data.appleUserId ?? string.Empty;
+                _currentUser.IsPrivateRelayEmail = data.isPrivateRelayEmail;
+                _currentUser.IsEmailVerified = data.isVerified;
+                _currentUser.IsAnonymous = false;
+                _currentUser.AnonymousToken = string.Empty;
+                ClearAnonymousToken();
             }
             else
             {
-                // Prefer the server-reported authStatus (e.g. INVALID_APPLE_TOKEN, APPLE_NOT_CONFIGURED),
-                // then the error body (e.g. 409 email or provider account already taken).
-                string errorPayload = response.Data?.authStatus
-                    ?? response.Error
-                    ?? response.Data?.message
-                    ?? "NETWORK_ERROR";
-
-                HorizonApp.Log.Error($"Link failed: {errorPayload}");
-                HorizonApp.Events.Publish(EventKeys.UserLinkFailed, errorPayload);
-
-                return false;
+                // A non guest keeps its sign in method and its stored email, like the server. Only the
+                // new provider's fields are merged. Email and verification change only when linking EMAIL
+                // (the server then holds the new, unverified email). Google and Apple answers carry the
+                // provider's email and verified flag, which the server did not store, and the Apple relay
+                // flag stays with the stored email.
+                if (linkedType == nameof(AuthType.EMAIL) && !string.IsNullOrEmpty(data.email))
+                {
+                    _currentUser.Email = data.email;
+                    _currentUser.IsPrivateRelayEmail = false;
+                    _currentUser.IsEmailVerified = data.isVerified;
+                }
+                else if (linkedType == nameof(AuthType.APPLE) && !string.IsNullOrEmpty(data.appleUserId))
+                {
+                    _currentUser.AppleUserId = data.appleUserId;
+                }
             }
+
+            if (!string.IsNullOrEmpty(data.steamId)) _currentUser.SteamId = data.steamId;
+            CacheSession();
         }
 
         // ===== CHECK AUTH =====
@@ -769,7 +808,8 @@ namespace PM.horizOn.Cloud.Manager
         /// <param name="sentAnonymousToken">The anonymous token this client sent with the request, if any.
         /// The signin response does not echo the token back, so it must be taken from the request -
         /// otherwise every session restore wipes it (TASK-451).</param>
-        private void UpdateCurrentUser(AuthResponse response, string sentAnonymousToken = null)
+        /// <param name="authType">Sign in method when the request names it (STEAM), else derived from the response</param>
+        private void UpdateCurrentUser(AuthResponse response, string sentAnonymousToken = null, string authType = null)
         {
             // Signin responses omit isAnonymous; the anonymous signin request
             // carries the token that identifies the auth type.
@@ -787,9 +827,10 @@ namespace PM.horizOn.Cloud.Manager
             _currentUser.DisplayName = response.username ?? string.Empty;
             _currentUser.AuthType = isAnonymous
                 ? "ANONYMOUS"
-                : (!string.IsNullOrEmpty(response.appleUserId)
+                : authType ?? (!string.IsNullOrEmpty(response.appleUserId)
                     ? "APPLE"
                     : (!string.IsNullOrEmpty(response.googleId) ? "GOOGLE" : "EMAIL"));
+            _currentUser.SteamId = response.steamId ?? string.Empty;
             _currentUser.AccessToken = response.accessToken ?? string.Empty;
             _currentUser.AnonymousToken = anonymousToken;
             _currentUser.AppleUserId = response.appleUserId ?? string.Empty;
