@@ -10,8 +10,6 @@ using UnityEngine;
 
 namespace PM.horizOn.Cloud.Examples.Features
 {
-    // Inside the namespace block, these usings win over the global SteamManager MonoBehaviour that
-    // Steamworks.NET's sample adds to many projects.
     using PM.horizOn.Cloud.Core;
     using PM.horizOn.Cloud.Manager;
 
@@ -61,7 +59,7 @@ namespace PM.horizOn.Cloud.Examples.Features
                 // var linked = await UserManager.Instance.LinkSteam(await SteamTickets.GetWebApiTicketHex(HorizonSteam.TicketIdentity));
 
                 // 2. Friends, once per session (the server allows one match every 10 minutes).
-                var matches = await SteamManager.Instance.MatchSteamFriends(SteamFriendList.Immediate());
+                var matches = await SteamLinkManager.Instance.MatchSteamFriends(SteamFriendList.Immediate());
                 if (matches.IsSuccess)
                     foreach (var match in matches.Data.matches)
                         Debug.Log($"[SteamExample] Steam friend {match.display?.name} plays: {match.state}");

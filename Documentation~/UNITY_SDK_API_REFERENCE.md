@@ -2347,7 +2347,7 @@ Wrappers expose `IsSuccess`, `Data`, `ErrorCode`, `Error`. `FriendsSnapshot` has
 
 ## Steam Friends
 
-**Manager:** `PM.horizOn.Cloud.Manager.SteamManager.Instance`. Requires the current player's Bearer session and a Steam ID on the user (sign in or link with Steam first).
+**Manager:** `PM.horizOn.Cloud.Manager.SteamLinkManager.Instance`. Requires the current player's Bearer session and a Steam ID on the user (sign in or link with Steam first).
 
 | REST | Unity |
 |---|---|
@@ -2357,4 +2357,4 @@ The SDK removes duplicate IDs and rejects IDs that are not 17 digits (`INVALID_R
 
 When `friendsRevision` differs from the cached `FriendsManager.CurrentFriends`, the SDK reloads the friends cache with `GetFriends`. Without a cached snapshot nothing is reloaded.
 
-Errors: `STEAM_NOT_LINKED` (400), `INVALID_REQUEST` (400), `SESSION_REQUIRED` (401), `RATE_LIMITED` (429), `NOT_SUPPORTED` (route missing, simpleServer). Steamworks.NET's sample ships a global `SteamManager` class. Put `using PM.horizOn.Cloud.Manager;` inside your namespace block or write the full name.
+Errors: `STEAM_NOT_LINKED` (400), `INVALID_REQUEST` (400), `SESSION_REQUIRED` (401), `RATE_LIMITED` (429), `NOT_SUPPORTED` (route missing, simpleServer).

@@ -54,7 +54,7 @@ namespace PM.horizOn.Cloud.Tests
         public void TearDown()
         {
             _listener?.Close();
-            string[] managers = { "[UserManager]", "[FriendsManager]", "[SteamManager]", "[AchievementsManager]", "[PlayerValuesManager]", "[InboxManager]" };
+            string[] managers = { "[UserManager]", "[FriendsManager]", "[SteamLinkManager]", "[AchievementsManager]", "[PlayerValuesManager]", "[InboxManager]" };
             foreach (var gameObject in UnityEngine.Object.FindObjectsByType<GameObject>(FindObjectsSortMode.None))
                 if (managers.Contains(gameObject.name)) UnityEngine.Object.DestroyImmediate(gameObject);
             UnityEngine.Object.DestroyImmediate(_config);
@@ -154,7 +154,7 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That((await read).IsSuccess, Is.True, "friends cached");
 
             var incoming = _listener.GetContextAsync();
-            var pending = SteamManager.Instance.MatchSteamFriends(new[] { SteamA, SteamB, SteamA });
+            var pending = SteamLinkManager.Instance.MatchSteamFriends(new[] { SteamA, SteamB, SteamA });
             var context = await Timeout(incoming);
             string body = await ReadBody(context);
             Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/steam/friends/match"), "match endpoint");
@@ -181,7 +181,7 @@ namespace PM.horizOn.Cloud.Tests
         {
             SetUser(User, "STEAM");
             var incoming = _listener.GetContextAsync();
-            var pending = SteamManager.Instance.MatchSteamFriends(new[] { SteamA });
+            var pending = SteamLinkManager.Instance.MatchSteamFriends(new[] { SteamA });
             var context = await Timeout(incoming);
             if (status == 429) context.Response.Headers["Retry-After"] = "412";
             await Respond(context, body, status);
@@ -200,8 +200,8 @@ namespace PM.horizOn.Cloud.Tests
             SetUser(User, "STEAM");
             var unexpected = _listener.GetContextAsync();
 
-            var empty = await SteamManager.Instance.MatchSteamFriends(new string[0]);
-            var malformed = await SteamManager.Instance.MatchSteamFriends(new[] { "7656119800000000" });
+            var empty = await SteamLinkManager.Instance.MatchSteamFriends(new string[0]);
+            var malformed = await SteamLinkManager.Instance.MatchSteamFriends(new[] { "7656119800000000" });
 
             Assert.That(empty.ErrorCode, Is.EqualTo("INVALID_REQUEST"), "empty list");
             Assert.That(malformed.ErrorCode, Is.EqualTo("INVALID_REQUEST"), "16 digits");

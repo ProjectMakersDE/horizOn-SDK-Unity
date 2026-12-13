@@ -17,7 +17,7 @@ Official Unity SDK for **horizOn** Backend-as-a-Service by [ProjectMakers](https
 | Feature | Manager | Description |
 |---------|---------|-------------|
 | 🔐 **Authentication** | `UserManager` | Anonymous, email, Google, Apple and Steam sign-in, linking more providers to one account |
-| 🎮 **Steam Link** | `UserManager`, `SteamManager` | Steam sign in and linking, Steam friends who play, Steam API names of achievements |
+| 🎮 **Steam Link** | `UserManager`, `SteamLinkManager` | Steam sign in and linking, Steam friends who play, Steam API names of achievements |
 | 🏆 **Leaderboards** | `LeaderboardManager` | Global rankings and scores |
 | ☁️ **Cloud Save** | `CloudSaveManager` | Persist game data across devices |
 | ⏳ **Matches** | `MatchesManager` | Explicit asynchronous turns, immutable reports and original ranked-run recovery |
@@ -285,7 +285,7 @@ else Debug.LogError(login.ErrorCode); // see the status table below
 SteamAuthResult linked = await UserManager.Instance.LinkSteam(freshTicketHex);
 
 // 2. Steam friends who play, once per session (17 digit Steam IDs from your Steam library).
-SteamFriendMatchResult matches = await SteamManager.Instance.MatchSteamFriends(steamIds);
+SteamFriendMatchResult matches = await SteamLinkManager.Instance.MatchSteamFriends(steamIds);
 foreach (var match in matches.Data?.matches ?? new SteamFriendMatch[0])
     Debug.Log($"{match.display.name}: {match.state}");
 
@@ -325,9 +325,8 @@ the call creates and accepts Steam friend requests on the server. When the retur
 `friendsRevision` differs from the cached `FriendsManager.CurrentFriends`, the SDK reloads the
 friends cache.
 
-Steamworks.NET's sample adds a global `SteamManager` MonoBehaviour to many projects. Inside a
-namespace, put `using PM.horizOn.Cloud.Manager;` within the namespace block (it then wins) or
-write `PM.horizOn.Cloud.Manager.SteamManager.Instance`.
+The manager is called `SteamLinkManager`, so it never clashes with the global `SteamManager`
+MonoBehaviour that Steamworks.NET's sample adds to many projects.
 
 The `SteamExample.cs` sample shows all four steps with Steamworks.NET. It compiles only with the
 scripting define `STEAMWORKS_NET`, so importing the sample without Steamworks.NET is safe.
