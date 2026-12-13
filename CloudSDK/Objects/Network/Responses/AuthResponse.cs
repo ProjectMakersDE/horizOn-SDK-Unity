@@ -21,5 +21,7 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         public string appleUserId;        // Apple `sub` claim. null for non-Apple users.
         public bool isPrivateRelayEmail;  // true if email is an Apple private relay alias.
         public string createdAt;
+        public string steamId;            // 17 digit Steam ID. null for users without Steam.
+        public bool created;              // STEAM sign in only: true when this call created the user.
     }
 }

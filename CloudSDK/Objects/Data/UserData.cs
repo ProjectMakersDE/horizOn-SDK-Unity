@@ -16,6 +16,7 @@ namespace PM.horizOn.Cloud.Objects.Data
         public string AccessToken = string.Empty;
         public string AnonymousToken = string.Empty;
         public string AppleUserId = string.Empty;
+        public string SteamId = string.Empty;
         public bool IsPrivateRelayEmail = false;
         public bool IsEmailVerified = false;
         public bool IsAnonymous = false;
@@ -35,6 +36,7 @@ namespace PM.horizOn.Cloud.Objects.Data
             AccessToken = string.Empty;
             AnonymousToken = string.Empty;
             AppleUserId = string.Empty;
+            SteamId = string.Empty;
             IsPrivateRelayEmail = false;
             IsEmailVerified = false;
             IsAnonymous = false;

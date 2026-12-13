@@ -57,6 +57,25 @@ namespace PM.horizOn.Cloud.Helper
             if (result.friendCode != Code(result.userId)) throw new FormatException("Friend lookup code invalid");
             return result;
         }
+        private static readonly HashSet<string> SteamMatchStates = new HashSet<string>(StringComparer.Ordinal)
+        { "FRIEND", "REQUEST_SENT", "INCOMING", "LIMIT_REACHED", "BLOCKED_OR_UNAVAILABLE", "NONE" };
+        internal static bool IsSteamId(string value) => value != null && Regex.IsMatch(value, @"\A[0-9]{17}\z");
+        /// <summary>Steam friend match: each Steam ID and user once, public display only, known states.</summary>
+        internal static SteamFriendMatchResponse SteamMatch(string json)
+        {
+            var f = JsonFragments.Object(json);
+            string auto = f["autoFriends"]; if (auto != "true" && auto != "false") throw new FormatException("Steam match flag invalid");
+            var result = new SteamFriendMatchResponse { autoFriends = auto == "true", friendsRevision = Number(f["friendsRevision"]) };
+            var users = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            result.matches = Rows(f["matches"], int.MaxValue, raw =>
+            {
+                var x = JsonFragments.Object(raw);
+                var match = new SteamFriendMatch { steamId = Text(x["steamId"]), userId = Uuid(x["userId"]), display = Display(x["display"]), state = Text(x["state"]) };
+                if (!IsSteamId(match.steamId) || !SteamMatchStates.Contains(match.state) || !users.Add(match.userId)) throw new FormatException("Steam match invalid");
+                return match;
+            }, m => m.steamId, null);
+            return result;
+        }
         private static FriendRequestView[] Requests(string json, string own) => Rows(json, int.MaxValue, raw =>
         { var x = JsonFragments.Object(raw); return new FriendRequestView { userId = Uuid(x["userId"]), requestId = Uuid(x["requestId"]), createdAt = OptionalInstant(x, "createdAt"), display = Display(x["display"]) }; }, r => r.userId, own);
         private static FriendDisplay Display(string json)

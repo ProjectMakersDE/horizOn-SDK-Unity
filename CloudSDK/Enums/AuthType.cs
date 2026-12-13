@@ -23,6 +23,11 @@ namespace PM.horizOn.Cloud.Enums
         /// <summary>
         /// Apple Sign-In authentication
         /// </summary>
-        APPLE
+        APPLE,
+
+        /// <summary>
+        /// Steam authentication with a Web API ticket created by the game's own Steam library
+        /// </summary>
+        STEAM
     }
 }
