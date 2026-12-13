@@ -1978,7 +1978,7 @@ out-of-order unknown IDs can receive `OPERATION_EXPIRED` sooner. Reconcile an un
 operation before deciding to report another session.
 
 Snapshots expose `definitionVersion`, `definitions`, `revision`, `values` with `hasValue` and
-`period`, `operationWindow`, and `newlyUnlocked` for achievement integration. Steam Link adds
+`period`, `operationWindow`, and `newlyUnlocked` for achievement integration. Steam Integration adds
 `newlyUnlockedSteamApiNames`, the Steam API names of the newly unlocked achievements that have one
 (empty when none or from an older server). The Unity SDK
 preserves cached definitions when JsonUtility materializes an unchanged null catalog as an
@@ -2321,7 +2321,7 @@ Fresh achievements atomically grant rewards with the durable unlock. Compact pro
 An opaque version can be used conditionally only with matching player/session metadata. Null metadata retains that cache and an empty array clears it. `CurrentAchievements` is a defensive copy. `ClearCache()` preserves anti-rollback revision/time watermarks; identity changes reset scope and fence in-flight replies. There is no automatic fetch, polling or currency addition. Repeat original manual/delivery keys. Only retained legacy rewards can refer to an Inbox claim; new compact unlocks require no claim. Use the existing Inbox sample's fresh-selection guard before persisting a new claim; replay only the saved original entry ID after uncertainty. See `Samples~/Examples/Features/AchievementsExample.cs` for explicit actions and statistics integration.
 
 
-Steam Link: each definition has a nullable `steamApiName` (letters, digits, underscore, up to 128). `AchievementUnlockResult.NewlyUnlockedSteamApiNames` lists the Steam names to set with `SteamUserStats.SetAchievement`, in the order of `newlyUnlocked`. `IReadOnlyList<string> GetUnlockedSteamApiNames()` returns the Steam names of all unlocked achievements in the cached state of `GetAchievements` or `Unlock` without a request, for the backfill after linking Steam to an older account.
+Steam Integration: each definition has a nullable `steamApiName` (letters, digits, underscore, up to 128). `AchievementUnlockResult.NewlyUnlockedSteamApiNames` lists the Steam names to set with `SteamUserStats.SetAchievement`, in the order of `newlyUnlocked`. `IReadOnlyList<string> GetUnlockedSteamApiNames()` returns the Steam names of all unlocked achievements in the cached state of `GetAchievements` or `Unlock` without a request, for the backfill after linking Steam to an older account.
 
 ## Friends
 
@@ -2347,7 +2347,7 @@ Wrappers expose `IsSuccess`, `Data`, `ErrorCode`, `Error`. `FriendsSnapshot` has
 
 ## Steam Friends
 
-**Manager:** `PM.horizOn.Cloud.Manager.SteamLinkManager.Instance`. Requires the current player's Bearer session and a Steam ID on the user (sign in or link with Steam first).
+**Manager:** `PM.horizOn.Cloud.Manager.SteamIntegrationManager.Instance`. Requires the current player's Bearer session and a Steam ID on the user (sign in or link with Steam first).
 
 | REST | Unity |
 |---|---|

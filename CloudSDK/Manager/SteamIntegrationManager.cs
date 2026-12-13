@@ -12,10 +12,10 @@ namespace PM.horizOn.Cloud.Manager
     /// <summary>
     /// Steam friends who play this game. The game reads its Steam friend list with its own Steam library
     /// and passes the 17 digit Steam IDs. Steam sign in and linking are on <see cref="UserManager"/>.
-    /// Named SteamLinkManager so it never clashes with the global <c>SteamManager</c> MonoBehaviour of
+    /// Named SteamIntegrationManager so it never clashes with the global <c>SteamManager</c> MonoBehaviour of
     /// Steamworks.NET's sample.
     /// </summary>
-    public class SteamLinkManager : BaseManager<SteamLinkManager>
+    public class SteamIntegrationManager : BaseManager<SteamIntegrationManager>
     {
         private const string MatchEndpoint = "/api/v1/app/steam/friends/match";
         private readonly SemaphoreSlim _requests = new SemaphoreSlim(1, 1);

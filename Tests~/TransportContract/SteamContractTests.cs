@@ -8,7 +8,7 @@ using PM.horizOn.Cloud.Objects.Network.Responses;
 using PM.horizOn.Cloud.Service;
 using UnityEngine;
 
-/// <summary>Steam Link (TASK-1199): status mapping, ticket rule, match and achievement DTOs, sign in and link.</summary>
+/// <summary>Steam Integration (TASK-1199): status mapping, ticket rule, match and achievement DTOs, sign in and link.</summary>
 internal static class SteamContractTests
 {
     private const string Ticket = "14000000A1B2c3d4";

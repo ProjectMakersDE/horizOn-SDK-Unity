@@ -41,7 +41,7 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         public string Error { get; internal set; }
     }
 
-    /// <summary>Result of <c>SteamLinkManager.MatchSteamFriends</c>.</summary>
+    /// <summary>Result of <c>SteamIntegrationManager.MatchSteamFriends</c>.</summary>
     public class SteamFriendMatchResult
     {
         public bool IsSuccess { get; internal set; }

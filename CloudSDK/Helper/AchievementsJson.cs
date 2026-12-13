@@ -31,7 +31,7 @@ namespace PM.horizOn.Cloud.Helper
             var result = new AchievementUnlockResponse { achievements = Snapshot(f["achievements"]), replayed = Flag(f["replayed"]),
                 newlyUnlocked = Rows(f["newlyUnlocked"], 1, Key, k => k), deliveryResults = Rows(f["deliveryResults"], 1, Outcome, r => r.key) };
             if (result.newlyUnlocked.Length != (result.replayed ? 0 : 1)) throw new FormatException("Replayed achievement cannot be new");
-            // Servers before Steam Link omit the field.
+            // Servers before Steam Integration omit the field.
             if (f.TryGetValue("newlyUnlockedSteamApiNames", out var steam) && steam != "null")
                 result.newlyUnlockedSteamApiNames = Rows(steam, result.newlyUnlocked.Length, SteamApiName, n => n);
             return result;
