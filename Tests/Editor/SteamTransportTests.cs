@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using PM.horizOn.Cloud.Core;
+using PM.horizOn.Cloud.Enums;
 using PM.horizOn.Cloud.Manager;
 using PM.horizOn.Cloud.Objects.Data;
 using PM.horizOn.Cloud.Service;
@@ -143,6 +144,58 @@ namespace PM.horizOn.Cloud.Tests
 
             Assert.That(result.ErrorCode, Is.EqualTo("PROVIDER_ALREADY_LINKED"), "status of the link body");
             Assert.That(UserManager.Instance.CurrentUser.SteamId, Is.Empty, "nothing stored");
+        }
+
+        [Test]
+        public async Task LinkGoogle_NonGuest_KeepsStoredEmailAndVerification()
+        {
+            SetUser(User, "APPLE");
+            var current = UserManager.Instance.CurrentUser;
+            current.Email = "relay@privaterelay.appleid.com";
+            current.IsPrivateRelayEmail = true;
+            current.IsEmailVerified = false;
+            current.AppleUserId = "apple-sub";
+            var incoming = _listener.GetContextAsync();
+            var pending = UserManager.Instance.LinkGoogle("code", "https://example.com/cb");
+            await Respond(await Timeout(incoming), "{\"userId\":\"" + User + "\",\"email\":\"ana@gmail.com\",\"googleId\":\"g1\",\"isVerified\":true,\"authStatus\":\"AUTHENTICATED\"}");
+
+            Assert.That(await Timeout(pending), Is.True, "linked");
+
+            Assert.That(current.Email, Is.EqualTo("relay@privaterelay.appleid.com"), "stored email kept");
+            Assert.That(current.IsEmailVerified, Is.False, "verification kept");
+            Assert.That(current.IsPrivateRelayEmail, Is.True, "relay flag kept");
+            Assert.That(current.AppleUserId, Is.EqualTo("apple-sub"), "Apple ID kept");
+            Assert.That(current.AuthType, Is.EqualTo("APPLE"), "sign in method kept");
+        }
+
+        [Test]
+        public async Task LinkEmail_Guest_LegacyConflictBody_ReportsErrorText()
+        {
+            SetUser(User, "ANONYMOUS");
+            UserManager.Instance.CurrentUser.IsAnonymous = true;
+            string failure = null;
+            EventService.Instance.Subscribe<string>(EventKeys.UserLinkFailed, code => failure = code);
+            var incoming = _listener.GetContextAsync();
+            var pending = UserManager.Instance.LinkEmail("ana@example.com", "Passw0rd!x");
+            await Respond(await Timeout(incoming), "{\"error\":\"Email already registered\"}", 409);
+
+            Assert.That(await Timeout(pending), Is.False, "not linked");
+
+            Assert.That(failure, Is.EqualTo("Email already registered"), "error field of the legacy 409 body");
+        }
+
+        [Test]
+        public async Task Link_SignedOut_ExistingMethodsKeepNotGuest_SteamUsesSessionRequired()
+        {
+            string failure = null;
+            EventService.Instance.Subscribe<string>(EventKeys.UserLinkFailed, code => failure = code);
+
+            Assert.That(await UserManager.Instance.LinkEmail("ana@example.com", "Passw0rd!x"), Is.False);
+            Assert.That(failure, Is.EqualTo("NOT_GUEST"), "existing methods");
+
+            var steam = await UserManager.Instance.LinkSteam(Ticket);
+            Assert.That(steam.ErrorCode, Is.EqualTo("SESSION_REQUIRED"), "Steam");
+            Assert.That(failure, Is.EqualTo("SESSION_REQUIRED"), "Steam event");
         }
 
         [Test]

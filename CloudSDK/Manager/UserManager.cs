@@ -478,8 +478,10 @@ namespace PM.horizOn.Cloud.Manager
             if (!IsSignedIn)
             {
                 HorizonApp.Log.Error("Linking requires a signed-in account");
-                HorizonApp.Events.Publish(EventKeys.UserLinkFailed, SteamErrorCodes.SessionRequired);
-                return new SteamAuthResult { ErrorCode = SteamErrorCodes.SessionRequired, Error = SteamErrorCodes.SessionRequired };
+                // The existing methods keep their NOT_GUEST code for a signed out caller, Steam is new.
+                string signedOutCode = isSteam ? SteamErrorCodes.SessionRequired : "NOT_GUEST";
+                HorizonApp.Events.Publish(EventKeys.UserLinkFailed, signedOutCode);
+                return new SteamAuthResult { ErrorCode = signedOutCode, Error = signedOutCode };
             }
 
             bool wasGuest = _currentUser.IsAnonymous;
@@ -513,10 +515,11 @@ namespace PM.horizOn.Cloud.Manager
             }
 
             // Prefer the server-reported authStatus (e.g. PROVIDER_ALREADY_SET, INVALID_APPLE_TOKEN),
-            // then the error body (e.g. a plain 409 conflict message).
+            // then the legacy 409 body {"error":"..."} a guest gets for a taken email or provider
+            // (NetworkService reads only "message"), then the generic error.
             string errorPayload = isSteam
                 ? (response.IsSuccess ? authStatus ?? SteamErrorCodes.InvalidResponse : SteamErrorCodes.ResolveAuth(response.StatusCode, response.ErrorCode, response.ErrorBody))
-                : authStatus ?? response.Error ?? response.Data?.message ?? "NETWORK_ERROR";
+                : authStatus ?? SteamErrorCodes.ErrorTextOf(response.ErrorBody) ?? response.Error ?? response.Data?.message ?? "NETWORK_ERROR";
 
             HorizonApp.Log.Error($"Link failed: {errorPayload}");
             HorizonApp.Events.Publish(EventKeys.UserLinkFailed, errorPayload);
@@ -542,14 +545,21 @@ namespace PM.horizOn.Cloud.Manager
             }
             else
             {
-                // A non guest keeps its sign in method. Only fields the response reports are updated.
-                if (!string.IsNullOrEmpty(data.email))
+                // A non guest keeps its sign in method and its stored email, like the server. Only the
+                // new provider's fields are merged. Email and verification change only when linking EMAIL
+                // (the server then holds the new, unverified email). Google and Apple answers carry the
+                // provider's email and verified flag, which the server did not store, and the Apple relay
+                // flag stays with the stored email.
+                if (linkedType == nameof(AuthType.EMAIL) && !string.IsNullOrEmpty(data.email))
                 {
                     _currentUser.Email = data.email;
-                    _currentUser.IsPrivateRelayEmail = data.isPrivateRelayEmail;
+                    _currentUser.IsPrivateRelayEmail = false;
                     _currentUser.IsEmailVerified = data.isVerified;
                 }
-                if (!string.IsNullOrEmpty(data.appleUserId)) _currentUser.AppleUserId = data.appleUserId;
+                else if (linkedType == nameof(AuthType.APPLE) && !string.IsNullOrEmpty(data.appleUserId))
+                {
+                    _currentUser.AppleUserId = data.appleUserId;
+                }
             }
 
             if (!string.IsNullOrEmpty(data.steamId)) _currentUser.SteamId = data.steamId;

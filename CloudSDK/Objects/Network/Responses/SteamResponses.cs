@@ -123,6 +123,13 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>The <c>authStatus</c> of a JSON error body, or null.</summary>
         internal static string AuthStatusOf(string errorBody) => Field(errorBody, "authStatus", true);
 
+        /// <summary>The <c>error</c> text of a legacy 409 body <c>{"error":"..."}</c>, or null.</summary>
+        internal static string ErrorTextOf(string errorBody)
+        {
+            string text = Field(errorBody, "error", true);
+            return string.IsNullOrEmpty(text) ? null : text;
+        }
+
         private static bool TryParseSeconds(string raw, out long seconds) =>
             long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out seconds);
 

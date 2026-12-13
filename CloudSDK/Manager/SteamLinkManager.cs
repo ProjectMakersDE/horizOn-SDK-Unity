@@ -39,11 +39,15 @@ namespace PM.horizOn.Cloud.Manager
                 return Failure(SteamErrorCodes.SessionRequired);
             if (!TryCollect(steamIds, out var ids, out var ordered)) return Failure(SteamErrorCodes.InvalidRequest);
 
+            // User and session generation are both taken before queueing: a call that waits behind another
+            // one must not adopt a session that replaced the one it was made for.
             string userId = user.UserId;
+            long generation = HorizonApp.Network.ContextGeneration;
             await _requests.WaitAsync();
             try
             {
-                long generation = HorizonApp.Network.ContextGeneration;
+                if (generation != HorizonApp.Network.ContextGeneration || UserManager.Instance.CurrentUser?.UserId != userId)
+                    return Failure(SteamErrorCodes.SessionChanged);
                 // One attempt: a lost answer of a committed match must not spend the next rate limit window.
                 var response = await HorizonApp.Network.PostOnceAsync<SteamFriendMatchResponse>(
                     MatchEndpoint, new MatchRequest { userId = userId, steamIds = ordered.ToArray() }, true);
@@ -59,6 +63,8 @@ namespace PM.horizOn.Cloud.Manager
                 if (data == null || data.matches == null || !OnlyRequested(data.matches, ids)) return Failure(SteamErrorCodes.InvalidResponse);
 
                 await RefreshFriendsIfChanged(userId, data.friendsRevision);
+                if (generation != HorizonApp.Network.ContextGeneration || UserManager.Instance.CurrentUser?.UserId != userId)
+                    return Failure(SteamErrorCodes.SessionChanged);
                 LastErrorCode = null;
                 return new SteamFriendMatchResult { IsSuccess = true, Data = data };
             }
