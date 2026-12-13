@@ -14,7 +14,7 @@ namespace PM.horizOn.Cloud.Examples.Features
     using PM.horizOn.Cloud.Manager;
 
     /// <summary>
-    /// Minimal example: Steam Link with Steamworks.NET.
+    /// Minimal example: Steam Integration with Steamworks.NET.
     ///
     /// What it does: signs in with a Steam Web API ticket (creates the player on first start), matches the
     /// Steam friends who play, unlocks an achievement and sets its Steam twin, then backfills all unlocked
@@ -59,7 +59,7 @@ namespace PM.horizOn.Cloud.Examples.Features
                 // var linked = await UserManager.Instance.LinkSteam(await SteamTickets.GetWebApiTicketHex(HorizonSteam.TicketIdentity));
 
                 // 2. Friends, once per session (the server allows one match every 10 minutes).
-                var matches = await SteamLinkManager.Instance.MatchSteamFriends(SteamFriendList.Immediate());
+                var matches = await SteamIntegrationManager.Instance.MatchSteamFriends(SteamFriendList.Immediate());
                 if (matches.IsSuccess)
                     foreach (var match in matches.Data.matches)
                         Debug.Log($"[SteamExample] Steam friend {match.display?.name} plays: {match.state}");
