@@ -71,7 +71,7 @@ namespace PM.horizOn.Cloud.Manager
         public async Task<SteamAuthResult> LinkSteam(string ticketHex)
         {
             if (!IsSteamTicket(ticketHex))
-                return SteamFailure(EventKeys.UserLinkFailed, SteamErrorCodes.InvalidSteamTicket, "Steam link");
+                return SteamFailure(EventKeys.UserLinkFailed, SteamErrorCodes.InvalidSteamTicket, "Link Steam");
 
             return await LinkAccountCore(new LinkAccountRequest
             {
