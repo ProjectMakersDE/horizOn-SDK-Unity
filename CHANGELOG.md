@@ -1,3 +1,10 @@
+## [1.18.1](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.18.0...v1.18.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* use FindAnyObjectByType for the manager lookup, FindFirstObjectByType is deprecated in Unity 6.7 ([81e1234](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/81e1234db201bc09659d6dc4c3d036a8304a12d4))
+
 # [1.18.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.17.0...v1.18.0) (2026-12-14)
 
 
