@@ -679,6 +679,7 @@ AchievementsContractTests.Run();
 FriendsContractTests.Run();
 
 GroupsContractTests.Run();
+CompetitionsContractTests.Run();
 ItemsContractTests.Run();
 
 SharedObjectsContractTests.Run();

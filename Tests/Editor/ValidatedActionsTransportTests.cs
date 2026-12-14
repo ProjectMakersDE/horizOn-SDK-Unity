@@ -407,6 +407,184 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That(plain.sus, Is.False);
         }
 
+        private const string TargetRef = "hzn-tr1:2026-50:VGd0:c2Vh";
+
+        private const string TargetsBody =
+            "{\"period\":{\"start\":\"2026-12-14T00:00:00Z\",\"end\":\"2026-12-21T00:00:00Z\"}," +
+            "\"own\":{\"position\":7,\"score\":12}," +
+            "\"serverTime\":\"2026-12-14T10:00:00Z\"," +
+            "\"targets\":[" +
+            "{\"targetRef\":\"" + TargetRef + "\",\"targetUserId\":\"user-a\",\"username\":\"Ada\",\"position\":6,\"score\":15,\"distance\":1,\"fallback\":false," +
+            "\"profile\":{\"avatarId\":\"avatar.knight\",\"frameId\":\"\",\"badges\":[\"titan\"]}}," +
+            "{\"targetRef\":\"hzn-tr1:other\",\"targetUserId\":\"user-b\",\"username\":\"Bo\",\"position\":null,\"score\":null,\"distance\":1,\"fallback\":true,\"profile\":null}]}";
+
+        [Test]
+        public async Task GetTargets_SendsSessionBoundRequest_AndReadsOwnPeriodAndTargets()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedTargets> loading = ValidatedActionsManager.Instance.GetTargets(" pvp weekly ");
+
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.HttpMethod, Is.EqualTo("GET"));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/validated-actions/targets?userId=user-883&leaderboardKey=pvp%20weekly"));
+            Assert.That(context.Request.Headers["Authorization"], Is.EqualTo("Bearer session-token-883"));
+            await Respond(context, 200, TargetsBody);
+
+            ValidatedTargets targets = await loading;
+            Assert.That(targets, Is.Not.Null);
+            Assert.That(ValidatedActionsManager.Instance.LastErrorCode, Is.Null);
+            Assert.That(targets.period.end, Is.EqualTo("2026-12-21T00:00:00Z"));
+            Assert.That(targets.own.position, Is.EqualTo(7));
+            Assert.That(targets.own.score, Is.EqualTo(12));
+            Assert.That(targets.serverTime, Is.EqualTo("2026-12-14T10:00:00Z"));
+            Assert.That(targets.targets.Length, Is.EqualTo(2));
+            Assert.That(targets.targets[0].targetRef, Is.EqualTo(TargetRef));
+            Assert.That(targets.targets[0].targetUserId, Is.EqualTo("user-a"));
+            Assert.That(targets.targets[0].username, Is.EqualTo("Ada"));
+            Assert.That(targets.targets[0].position, Is.EqualTo(6));
+            Assert.That(targets.targets[0].score, Is.EqualTo(15));
+            Assert.That(targets.targets[0].distance, Is.EqualTo(1));
+            Assert.That(targets.targets[0].fallback, Is.False);
+            Assert.That(targets.targets[0].profile.avatarId, Is.EqualTo("avatar.knight"));
+            Assert.That(targets.targets[1].fallback, Is.True);
+            Assert.That(targets.targets[1].position, Is.EqualTo(0), "a fallback opponent without an entry reads position 0");
+            Assert.That(targets.targets[1].profile, Is.Not.Null);
+        }
+
+        [Test]
+        public async Task GetTargets_WithoutOwnEntry_ReadsNull_AndServerCodesReachLastErrorCode()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedTargets> loading = ValidatedActionsManager.Instance.GetTargets("pvp");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200,
+                "{\"period\":null,\"own\":null,\"serverTime\":\"2026-12-14T10:00:00Z\",\"targets\":[]}");
+            ValidatedTargets empty = await loading;
+            Assert.That(empty.own, Is.Null, "a player without an entry has own null");
+            Assert.That(empty.period, Is.Null);
+            Assert.That(empty.targets, Is.Empty);
+
+            incoming = _listener.GetContextAsync();
+            loading = ValidatedActionsManager.Instance.GetTargets("pvp");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 404,
+                "{\"status\":404,\"code\":\"LEADERBOARD_NOT_FOUND\",\"message\":\"Leaderboard not found\"}");
+            Assert.That(await loading, Is.Null);
+            Assert.That(ValidatedActionsManager.Instance.LastErrorCode, Is.EqualTo(ValidatedActionsErrorCodes.LeaderboardNotFound));
+        }
+
+        [Test]
+        public async Task GetTargets_WithoutBoardKey_FailsLocallyWithoutRequest()
+        {
+            Task<HttpListenerContext> unexpectedRequest = _listener.GetContextAsync();
+            Assert.That(await ValidatedActionsManager.Instance.GetTargets("  "), Is.Null);
+            Assert.That(ValidatedActionsManager.Instance.LastErrorCode, Is.EqualTo(ValidatedActionsErrorCodes.BoardKeyRequired));
+
+            Task completed = await Task.WhenAny(unexpectedRequest, Task.Delay(350));
+            Assert.That(completed, Is.Not.SameAs(unexpectedRequest), "a blank board key must not send a request");
+        }
+
+        [Test]
+        public async Task StartRun_WithTargetRef_SendsTheReference_AndAdoptsStateAndCosts()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedRun> starting = ValidatedActionsManager.Instance.StartRun("weekly",
+                new ValidatedRunContext { initialState = new byte[] { 1 } }, " " + TargetRef + " ");
+
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            string body = await ReadBody(context);
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/validated-actions/runs"));
+            Assert.That(body, Does.Contain("\"leaderboardKey\":\"weekly\""), body);
+            Assert.That(body, Does.Contain("\"context\":{\"initialState\":\"AQ==\"}"), body);
+            Assert.That(body, Does.Contain("\"targetRef\":\"" + TargetRef + "\""), body);
+
+            await Respond(context, 200, RunBody.Substring(0, RunBody.Length - 1) +
+                ",\"state\":{\"day\":\"2026-12-14\",\"values\":[{\"key\":\"pvp_ticket\",\"balance\":4,\"earnedToday\":0,\"dailyCap\":null}]}" +
+                ",\"costs\":[{\"key\":\"pvp_ticket\",\"amount\":1}]}");
+            ValidatedRun run = await starting;
+
+            Assert.That(run, Is.Not.Null);
+            Assert.That(run.costs.Length, Is.EqualTo(1));
+            Assert.That(run.costs[0].key, Is.EqualTo("pvp_ticket"));
+            Assert.That(run.costs[0].amount, Is.EqualTo(1));
+            Assert.That(run.state.GetBalance("pvp_ticket"), Is.EqualTo(4));
+            Assert.That(ValidatedActionsManager.Instance.CurrentState.GetBalance("pvp_ticket"), Is.EqualTo(4),
+                "the state of a start becomes the current state");
+            Assert.That(ValidatedActionsManager.Instance.HasActiveRun, Is.True);
+        }
+
+        [Test]
+        public async Task StartRun_WithoutStateAndCosts_ReadsEmptyDefaults_AndLeavesTargetRefOut()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedRun> starting = ValidatedActionsManager.Instance.StartRun("weekly", null, null);
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            string body = await ReadBody(context);
+            Assert.That(body, Does.Not.Contain("targetRef"), "without a reference the body equals the one of older SDKs");
+            await Respond(context, 200, RunBody);
+
+            ValidatedRun run = await starting;
+            Assert.That(run.costs, Is.Empty);
+            Assert.That(run.state, Is.Not.Null);
+            Assert.That(run.state.HasData, Is.False);
+            Assert.That(ValidatedActionsManager.Instance.CurrentState, Is.Null, "a start without state keeps the previous state");
+        }
+
+        [TestCase("INSUFFICIENT_BALANCE")]
+        [TestCase("TARGET_INVALID")]
+        [TestCase("TARGET_EXPIRED")]
+        [TestCase("TARGET_UNAVAILABLE")]
+        [TestCase("TEAM_INVALID")]
+        public async Task StartRun_RefusedStart_ExposesTheCode_AndLeavesNoRun(string code)
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedRun> starting = ValidatedActionsManager.Instance.StartRun("weekly", null, TargetRef);
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 422,
+                "{\"status\":422,\"error\":\"Unprocessable Entity\",\"code\":\"" + code + "\",\"message\":\"refused\"}");
+
+            Assert.That(await starting, Is.Null);
+            Assert.That(ValidatedActionsManager.Instance.LastErrorCode, Is.EqualTo(code));
+            Assert.That(ValidatedActionsManager.Instance.HasActiveRun, Is.False, "a refused start leaves no local run");
+            Assert.That(ValidatedActionsManager.Instance.HasPendingOperation, Is.False);
+
+            // The next start is sent at once (no PENDING_RUN from the refused one).
+            incoming = _listener.GetContextAsync();
+            starting = ValidatedActionsManager.Instance.StartRun("weekly");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200, RunBody);
+            Assert.That(await starting, Is.Not.Null);
+        }
+
+        [Test]
+        public async Task Submit_RepeatedDelivery_ReadsReplayed()
+        {
+            await StartRunWith(RunBody);
+
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedSubmitResult> submitting = ValidatedActionsManager.Instance.SubmitValidatedWithHash(3, AbcHash);
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200,
+                AcceptedBody.Substring(0, AcceptedBody.Length - 1) + ",\"replayed\":true}");
+
+            ValidatedSubmitResult result = await submitting;
+            Assert.That(result, Is.Not.Null);
+            Assert.That(result.replayed, Is.True);
+            Assert.That(ValidatedActionsManager.Instance.HasActiveRun, Is.False);
+            Assert.That(JsonUtility.FromJson<ValidatedSubmitResult>(AcceptedBody).replayed, Is.False, "absent replayed reads as false");
+        }
+
+        [TestCase("SCORE_MISMATCH")]
+        [TestCase("EARNED_NOT_ALLOWED")]
+        public async Task Submit_SimulationRejection_ExposesTheCode_AndDropsTheRun(string code)
+        {
+            await StartRunWith(RunBody);
+
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<ValidatedSubmitResult> submitting = ValidatedActionsManager.Instance.SubmitValidatedWithHash(3, AbcHash);
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 422,
+                "{\"status\":422,\"error\":\"Unprocessable Entity\",\"code\":\"" + code + "\",\"message\":\"refused\"}");
+
+            Assert.That(await submitting, Is.Null);
+            Assert.That(ValidatedActionsManager.Instance.LastErrorCode, Is.EqualTo(code));
+            Assert.That(ValidatedActionsManager.Instance.HasActiveRun, Is.False);
+        }
+
         private async Task StartRunWith(string runBody)
         {
             Task<HttpListenerContext> incoming = _listener.GetContextAsync();

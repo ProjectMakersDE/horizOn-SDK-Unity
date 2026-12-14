@@ -120,6 +120,22 @@ namespace PM.horizOn.Cloud.Transport
             out ValidatedStartRunPlan plan,
             out string errorCode)
         {
+            return TryCreateStartRunPlan(user, transportSessionToken, leaderboardKey, context, null, out plan, out errorCode);
+        }
+
+        /// <summary>
+        /// Builds the start plan with an optional sealed opponent reference (TASK-1206). The reference
+        /// is sent unchanged (only trimmed) and left out when blank; the server checks it.
+        /// </summary>
+        internal static bool TryCreateStartRunPlan(
+            UserData user,
+            string transportSessionToken,
+            string leaderboardKey,
+            ValidatedRunContext context,
+            string targetRef,
+            out ValidatedStartRunPlan plan,
+            out string errorCode)
+        {
             plan = null;
             errorCode = null;
 
@@ -140,7 +156,8 @@ namespace PM.horizOn.Cloud.Transport
             {
                 userId = user.UserId,
                 leaderboardKey = NormalizeOptional(leaderboardKey),
-                context = CreateContextRequest(context, digest?.ToLowerInvariant())
+                context = CreateContextRequest(context, digest?.ToLowerInvariant()),
+                targetRef = NormalizeOptional(targetRef)
             });
             return true;
         }

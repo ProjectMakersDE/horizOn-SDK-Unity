@@ -102,7 +102,27 @@ namespace PM.horizOn.Cloud.Manager
         /// The run, or null on failure (then <see cref="LastErrorCode"/> is set, for example
         /// RUN_RATE_LIMITED, INVALID_CONTENT_DIGEST, INITIAL_STATE_INVALID_ENCODING or INITIAL_STATE_TOO_LARGE)
         /// </returns>
-        public async Task<ValidatedRun> StartRun(string leaderboardKey = null, ValidatedRunContext context = null)
+        public Task<ValidatedRun> StartRun(string leaderboardKey = null, ValidatedRunContext context = null)
+        {
+            return StartRun(leaderboardKey, context, null);
+        }
+
+        /// <summary>
+        /// Start a run against an opponent from <see cref="GetTargets"/> (TASK-1206). Works like
+        /// <see cref="StartRun(string, ValidatedRunContext)"/> and sends the sealed
+        /// <paramref name="targetRef"/> with the start. Start costs of the rules are booked atomically
+        /// with the start: <see cref="ValidatedRun.costs"/> lists them and <see cref="ValidatedRun.state"/>
+        /// carries the balances afterwards (also adopted by <see cref="CurrentState"/>).
+        /// </summary>
+        /// <param name="leaderboardKey">Board the targets were loaded for</param>
+        /// <param name="context">Start context, for a simulation board with <c>initialState</c> holding the team; null uses <see cref="DefaultRunContext"/></param>
+        /// <param name="targetRef">Sealed reference of the chosen opponent; null or "" starts without an opponent</param>
+        /// <returns>
+        /// The run, or null on failure. A refused start (for example INSUFFICIENT_BALANCE, TARGET_INVALID,
+        /// TARGET_EXPIRED, TARGET_UNAVAILABLE or TEAM_INVALID in <see cref="LastErrorCode"/>) books
+        /// nothing and leaves no current run.
+        /// </returns>
+        public async Task<ValidatedRun> StartRun(string leaderboardKey, ValidatedRunContext context, string targetRef)
         {
             var user = UserManager.Instance.CurrentUser;
             if (!ValidatedActionsTransportContract.TryCreateStartRunPlan(
@@ -110,6 +130,7 @@ namespace PM.horizOn.Cloud.Manager
                     HorizonApp.Network.GetSessionToken(),
                     leaderboardKey,
                     context ?? DefaultRunContext,
+                    targetRef,
                     out var plan,
                     out var localError))
             {
@@ -139,6 +160,8 @@ namespace PM.horizOn.Cloud.Manager
                 ValidatedRun run = response.Data;
                 if (!lease.TryAdoptRun(run)) return FailLocally<ValidatedRun>("STALE_RESPONSE", "Validated start identity changed");
                 LastErrorCode = null;
+                AdoptStartState(run, plan.Request.userId);
+                if (!lease.IsCurrent) return FailLocally<ValidatedRun>("STALE_RESPONSE", "Validated start changed during state callback");
 
                 HorizonApp.Log.Info($"Validated run started: {run.runId} (board: {(run.HasLeaderboard ? run.leaderboardKey : "none")})");
                 if (!lease.IsCurrent) return FailLocally<ValidatedRun>("STALE_RESPONSE", "Validated start changed during logging");

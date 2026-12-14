@@ -452,6 +452,7 @@ namespace PM.horizOn.Cloud.Service
                         else if (typeof(TResponse) == typeof(LeaderboardListResponseV2)) { data = LeaderboardJson.Boards(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(LeaderboardRewardStatus)) { data = LeaderboardJson.RewardStatus(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(LeaderboardRewardClaimResponse)) { data = LeaderboardJson.Claim(responseText) as TResponse; }
+                        else if (typeof(TResponse) == typeof(ValidatedTargets)) { data = LeaderboardJson.Targets(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(PlayerGroupCardView)) { data = GroupsJson.GroupOf(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(ValidateGiftCodeResponse)) { data = GiftCodeJson.Validate(responseText) as TResponse; }
                         else if (typeof(TResponse) == typeof(RedeemGiftCodeResponse))
@@ -796,7 +797,7 @@ namespace PM.horizOn.Cloud.Service
             || typeof(T) == typeof(LeaderboardRewardStatus) || typeof(T) == typeof(LeaderboardRewardClaimResponse)
             || typeof(T) == typeof(AchievementsSnapshot) || typeof(T) == typeof(AchievementUnlockResponse) || typeof(T) == typeof(AchievementDeliveryResponse) || typeof(T) == typeof(FriendsSnapshot) || typeof(T) == typeof(FriendLookup) || typeof(T) == typeof(SteamFriendMatchResponse)
             || typeof(T) == typeof(MyGroupsView) || typeof(T) == typeof(GroupView) || typeof(T) == typeof(GroupMembersView) || typeof(T) == typeof(GroupPendingSnapshot) || typeof(T) == typeof(GroupMutationView) || typeof(T) == typeof(PlayerGroupCardView)
-            || typeof(T) == typeof(ValidatedRun) || typeof(T) == typeof(ValidatedSubmitResult) || typeof(T) == typeof(PlayerState) || typeof(T) == typeof(EvidenceUploadResult)
+            || typeof(T) == typeof(ValidatedRun) || typeof(T) == typeof(ValidatedSubmitResult) || typeof(T) == typeof(PlayerState) || typeof(T) == typeof(EvidenceUploadResult) || typeof(T) == typeof(ValidatedTargets)
             || typeof(T) == typeof(MyMatches) || typeof(T) == typeof(MatchLimitsView) || typeof(T) == typeof(MatchPage) || typeof(T) == typeof(MatchRead) || typeof(T) == typeof(MatchCreated) || typeof(T) == typeof(MatchReported) || typeof(T) == typeof(MatchRankedRunResponse)
             || typeof(T) == typeof(SharedCollectionPage) || typeof(T) == typeof(SharedUsage) || typeof(T) == typeof(SharedObjectRead)
             || typeof(T) == typeof(SharedQueryResult) || typeof(T) == typeof(SharedWriteResult) || typeof(T) == typeof(SharedDeleteResult)

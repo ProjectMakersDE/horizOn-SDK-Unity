@@ -5,7 +5,8 @@ using PM.horizOn.Cloud.Objects.Network.Responses;
 namespace PM.horizOn.Cloud.Transport
 {
     /// <summary>
-    /// GET /api/v1/app/validated-actions/state?userId=... for the signed-in player (Part 2).
+    /// GET /api/v1/app/validated-actions/state?userId=... for the signed-in player (Part 2), also
+    /// used for GET /api/v1/app/validated-actions/targets (TASK-1206).
     /// </summary>
     internal sealed class ValidatedStatePlan
     {
@@ -52,6 +53,42 @@ namespace PM.horizOn.Cloud.Transport
 
             plan = new ValidatedStatePlan(
                 $"{StateEndpoint}?userId={Uri.EscapeDataString(user.UserId)}",
+                user.UserId);
+            return true;
+        }
+
+        internal const string TargetsEndpoint = BasePath + "/targets";
+
+        /// <summary>
+        /// Builds the targets plan (TASK-1206) only for a signed-in user whose access token is the
+        /// session token the transport will send (otherwise SESSION_REQUIRED) and a non-blank board
+        /// key (otherwise BOARD_KEY_REQUIRED). No request on failure.
+        /// </summary>
+        internal static bool TryCreateGetTargetsPlan(
+            UserData user,
+            string transportSessionToken,
+            string leaderboardKey,
+            out ValidatedStatePlan plan,
+            out string errorCode)
+        {
+            plan = null;
+            errorCode = null;
+
+            if (!HasMatchingSession(user, transportSessionToken))
+            {
+                errorCode = ValidatedActionsErrorCodes.SessionRequired;
+                return false;
+            }
+
+            string board = NormalizeOptional(leaderboardKey);
+            if (board == null)
+            {
+                errorCode = ValidatedActionsErrorCodes.BoardKeyRequired;
+                return false;
+            }
+
+            plan = new ValidatedStatePlan(
+                $"{TargetsEndpoint}?userId={Uri.EscapeDataString(user.UserId)}&leaderboardKey={Uri.EscapeDataString(board)}",
                 user.UserId);
             return true;
         }

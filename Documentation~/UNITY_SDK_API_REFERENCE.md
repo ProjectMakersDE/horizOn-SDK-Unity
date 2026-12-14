@@ -1922,7 +1922,9 @@ the automatic upload sets only `LastEvidenceErrorCode`.
 
 | Member | Description |
 |--------|-------------|
-| `Task<ValidatedRun> StartRun(string leaderboardKey = null)` | Start a run; `null` on failure |
+| `Task<ValidatedRun> StartRun(string leaderboardKey = null, ValidatedRunContext context = null)` | Start a run; `null` on failure |
+| `Task<ValidatedRun> StartRun(string leaderboardKey, ValidatedRunContext context, string targetRef)` | Start a run against an opponent from `GetTargets`; `null` on failure, a refused start books nothing and leaves no run |
+| `Task<ValidatedTargets> GetTargets(string leaderboardKey)` | Load the opponents of a board with targeting; `null` on failure |
 | `Task<ValidatedSubmitResult> SubmitValidated(long score, byte[] inputLog, string stage = null, string leaderboardKey = null, IList<EarnedValue> earned = null)` | Hash the log and submit the current run; `null` on failure |
 | `Task<ValidatedSubmitResult> SubmitValidatedWithHash(long score, string inputLogHash, string stage = null, string leaderboardKey = null, IList<EarnedValue> earned = null)` | Submit with a ready hash; `null` on failure |
 | `static string ComputeInputLogHash(byte[] inputLog)` | SHA-256 as 64 lower case hex characters (`null` hashes like an empty log) |
@@ -1935,14 +1937,20 @@ the automatic upload sets only `LastEvidenceErrorCode`.
 | `string LastEvidenceErrorCode` | Code of the last failed evidence upload (automatic or manual); `null` after a successful upload |
 | `static bool IsEvidenceRetryable(string errorCode)` | `true` for `EVIDENCE_HASH_MISMATCH` and `NETWORK_ERROR` |
 | `Task<PlayerState> GetState()` | Load the server-owned values; `null` on failure |
-| `PlayerState CurrentState` | Last known state (from `GetState` or the last accepted submit with a state), `requested` and `credited` always 0; `null` before the first load, after sign-out and when another player signed in |
+| `PlayerState CurrentState` | Last known state (from `GetState`, a run start or the last accepted submit with a state), `requested` and `credited` always 0; `null` before the first load, after sign-out and when another player signed in |
 
 `LastErrorCode` holds the server `code` of the error body, a local code (`SESSION_REQUIRED`,
-`NO_ACTIVE_RUN`, `INVALID_INPUT_LOG_HASH`, `INVALID_RUN_ID`, `EMPTY_INPUT_LOG`) or an HTTP fallback: `NOT_SUPPORTED` (404 without a
+`NO_ACTIVE_RUN`, `INVALID_INPUT_LOG_HASH`, `INVALID_RUN_ID`, `EMPTY_INPUT_LOG`, `BOARD_KEY_REQUIRED`) or an HTTP fallback: `NOT_SUPPORTED` (404 without a
 code, for example a simpleServer), `BAD_REQUEST` (400), `UNAUTHORIZED` (401), `FORBIDDEN` (403),
 `UNPROCESSABLE_ENTITY` (422), `RATE_LIMITED` (429 after the retries), `SERVER_ERROR` (5xx),
 `NETWORK_ERROR` (no response), `INVALID_RESPONSE` (unreadable 2xx body). All codes are constants
 in `ValidatedActionsErrorCodes`.
+
+Competitions (TASK-1206) add these server codes. At start, all 422 and checked before anything is
+booked: `INSUFFICIENT_BALANCE` (start costs above the balance), `TARGET_INVALID`, `TARGET_EXPIRED`,
+`TARGET_UNAVAILABLE` and `TEAM_INVALID`. At submit, 422 and the ticket is used up:
+`SCORE_MISMATCH` (score differs from the server simulation) and `EARNED_NOT_ALLOWED` (a simulation
+run sent `earned`).
 
 ---
 
@@ -2089,8 +2097,22 @@ Helpers: `List<PlayerCosmetic> GetCosmetics(string type)` and `bool IsAvailable(
 | leaderboardKey | string | Bound board, empty when unbound |
 | issuedAt, expiresAt | string | ISO 8601 UTC |
 | expiresInSeconds | int | Lifetime at issue |
+| state | PlayerState | Never null; balances after the start costs, `HasData` false when the server sent none |
+| costs | PlayerValueAmount[] | Never null; start costs booked for the run, empty without start costs |
 
 Helpers: `HasLeaderboard`, `ExpiresAtUtc`, `IsExpired` (device clock, informational).
+
+### ValidatedTargets
+| Field | Type | Description |
+|-------|------|-------------|
+| period | LeaderboardPeriodRange | Period of the list, or null |
+| own | ValidatedTargetOwnEntry | `position` and `score` of the player, null without an entry |
+| serverTime | string | ISO 8601 UTC |
+| targets | ValidatedTarget[] | Never null, nearest first |
+
+`ValidatedTarget`: `targetRef` (sealed, send unchanged with `StartRun`), `targetUserId`, `username`,
+`position` and `score` (0 for a fallback opponent without an entry), `distance` (1 = directly ahead,
+the points a win earns), `fallback`, `profile` (never null).
 
 ### ValidatedSubmitResult
 | Field | Type | Description |
@@ -2105,6 +2127,8 @@ Helpers: `HasLeaderboard`, `ExpiresAtUtc`, `IsExpired` (device clock, informatio
 | durationSeconds | long | Server-measured duration |
 | state | PlayerState | Never null; `HasData` false when the server sent no state |
 | evidence | EvidenceRequest | Never null; `required` false when the server does not ask for the log |
+| sus | bool | Accepted run that crossed a soft threshold |
+| replayed | bool | Repeated delivery of an accepted submit: the stored first result, nothing booked again |
 
 ### EvidenceRequest
 | Field | Type | Description |

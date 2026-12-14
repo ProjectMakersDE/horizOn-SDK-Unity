@@ -626,6 +626,37 @@ counts; the server keeps the run with its start context for a review and asks fo
 log through `result.evidence`, which the SDK uploads on its own after `SubmitValidated`, like
 a top N record. The reasons stay on the server. Older servers do not send the field (`false`).
 
+#### Opponents, start costs and repeated submits
+
+A board with targeting lists the players directly ahead of the signed-in player. A win against one
+of them earns its `distance` (1 = directly ahead). Start the attack with the opponent's sealed
+`targetRef`; a simulation board takes the team as `initialState` of the context.
+
+```csharp
+var actions = ValidatedActionsManager.Instance;
+ValidatedTargets list = await actions.GetTargets("pvp_weekly");
+if (list == null) { Debug.Log(actions.LastErrorCode); return; }
+ValidatedTarget target = list.targets[0];          // nearest first, list.own is null without an entry
+var run = await actions.StartRun("pvp_weekly", new ValidatedRunContext { initialState = teamJsonBytes }, target.targetRef);
+if (run == null)
+{
+    // INSUFFICIENT_BALANCE, TARGET_EXPIRED, TARGET_UNAVAILABLE, TARGET_INVALID, TEAM_INVALID: nothing was booked
+    Debug.Log(actions.LastErrorCode);
+}
+else
+{
+    Debug.Log($"Paid {run.costs.Length} start costs, tickets left {run.state.GetBalance("pvp_ticket")}");
+}
+```
+
+Start costs of the rules are booked atomically with the start. A refused start books nothing and
+leaves no current run, so the next `StartRun` is sent at once. `run.state` (also adopted by
+`CurrentState`) holds the balances after the start. A submit that is delivered twice with the same
+ticket, hash, score, stage and earned returns the stored first result with `replayed` true and
+books nothing again, so resubmitting after a network error is safe. A simulation board checks the
+score itself: a different score fails with `SCORE_MISMATCH` (ticket used up), and `earned` is not
+allowed there (`EARNED_NOT_ALLOWED`).
+
 #### Evidence (input log upload)
 
 When a run becomes a new top entry (the board's "Evidence top N") or carries a soft flag, the

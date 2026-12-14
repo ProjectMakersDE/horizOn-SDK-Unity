@@ -31,6 +31,20 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>Lifetime of the ticket at issue, in seconds.</summary>
         public int expiresInSeconds;
 
+        /// <summary>
+        /// Server-owned player state right after the start (TASK-1206), shaped like the state of a
+        /// submit result. Never null. <see cref="PlayerState.HasData"/> is false when the server sent
+        /// none (older servers, rules without values).
+        /// </summary>
+        public PlayerState state = new PlayerState();
+
+        /// <summary>
+        /// Start costs the server booked for this run (TASK-1206), for example one ticket. Never null,
+        /// empty when the rules define no start costs. A start without enough balance fails with
+        /// <c>INSUFFICIENT_BALANCE</c> and books nothing.
+        /// </summary>
+        public PlayerValueAmount[] costs = Array.Empty<PlayerValueAmount>();
+
         /// <summary>True when the ticket is bound to a board.</summary>
         public bool HasLeaderboard => !string.IsNullOrEmpty(leaderboardKey);
 
@@ -72,6 +86,9 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         internal void Normalize()
         {
             if (leaderboardKey == null) leaderboardKey = string.Empty;
+            if (state == null) state = new PlayerState();
+            state.Normalize();
+            if (costs == null) costs = Array.Empty<PlayerValueAmount>();
         }
     }
 
@@ -131,6 +148,13 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// servers).
         /// </summary>
         public bool sus;
+
+        /// <summary>
+        /// True when this answers a repeated delivery of an already accepted submit (TASK-1206): same
+        /// ticket, input log hash, score, stage and earned. The server returns the stored result of
+        /// the first submit and books nothing again. False when absent (older servers).
+        /// </summary>
+        public bool replayed;
 
         /// <summary>True when the score was written to a board.</summary>
         public bool HasLeaderboard => !string.IsNullOrEmpty(leaderboardKey);
@@ -419,6 +443,70 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
     }
 
     /// <summary>
+    /// Opponents for a board with targeting (TASK-1206), response of
+    /// GET /api/v1/app/validated-actions/targets. Pass <see cref="ValidatedTarget.targetRef"/> of the
+    /// chosen opponent to <c>ValidatedActionsManager.StartRun(leaderboardKey, context, targetRef)</c>.
+    /// </summary>
+    [Serializable]
+    public class ValidatedTargets
+    {
+        /// <summary>Scoring period the list belongs to, or null when the server sent none.</summary>
+        public LeaderboardPeriodRange period;
+
+        /// <summary>The player's own place in that period, or null when the player has no entry yet.</summary>
+        public ValidatedTargetOwnEntry own;
+
+        /// <summary>Server time of the answer, ISO 8601 UTC.</summary>
+        public string serverTime;
+
+        /// <summary>Opponents, nearest first. Never null, empty when nobody can be attacked.</summary>
+        public ValidatedTarget[] targets = Array.Empty<ValidatedTarget>();
+    }
+
+    /// <summary>The player's own place in a target list (TASK-1206).</summary>
+    [Serializable]
+    public class ValidatedTargetOwnEntry
+    {
+        /// <summary>1-based position in the period.</summary>
+        public long position;
+
+        /// <summary>Score in the period.</summary>
+        public long score;
+    }
+
+    /// <summary>One opponent of a target list (TASK-1206).</summary>
+    [Serializable]
+    public class ValidatedTarget
+    {
+        /// <summary>
+        /// Sealed reference bound to API key, board, period, attacker, target, distance and expiry.
+        /// Send it unchanged with the run start. It expires (<c>TARGET_EXPIRED</c>).
+        /// </summary>
+        public string targetRef;
+
+        /// <summary>User ID of the opponent.</summary>
+        public string targetUserId;
+
+        /// <summary>Display name of the opponent.</summary>
+        public string username;
+
+        /// <summary>1-based position of the opponent in the period.</summary>
+        public long position;
+
+        /// <summary>Score of the opponent in the period.</summary>
+        public long score;
+
+        /// <summary>Places between the player and the opponent (1 = directly ahead). The points a win earns.</summary>
+        public long distance;
+
+        /// <summary>True when the opponent was filled in from the defense collection because no real place ahead was free.</summary>
+        public bool fallback;
+
+        /// <summary>Visible profile of the opponent. Never null.</summary>
+        public HorizonPlayerProfile profile = new HorizonPlayerProfile();
+    }
+
+    /// <summary>
     /// Stable error codes of Validated Actions. Switch on these, never on the message.
     /// Read the code of the last failure from <c>ValidatedActionsManager.Instance.LastErrorCode</c>.
     /// </summary>
@@ -514,7 +602,10 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>An earned amount is below the minimum per run, for example a spend where none is allowed (422). The run is dropped.</summary>
         public const string EarnedBelowMin = "EARNED_BELOW_MIN";
 
-        /// <summary>A spend (negative amount) is larger than the balance (422). The run is dropped.</summary>
+        /// <summary>
+        /// A spend (negative amount) is larger than the balance (422 at submit, the run is dropped), or
+        /// the start costs exceed the balance (422 at start, TASK-1206: no ticket, nothing booked).
+        /// </summary>
         public const string InsufficientBalance = "INSUFFICIENT_BALANCE";
 
         /// <summary>The score rows of the API key are full (403). The ticket is used up.</summary>
@@ -580,6 +671,29 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
 
         /// <summary>The server has no ticket key configured (503).</summary>
         public const string ValidatedActionsUnavailable = "VALIDATED_ACTIONS_UNAVAILABLE";
+
+        // Targets and simulation (TASK-1206). The start codes come before any booking: no ticket, nothing spent.
+
+        /// <summary>GetTargets without a board key (local, no request).</summary>
+        public const string BoardKeyRequired = "BOARD_KEY_REQUIRED";
+
+        /// <summary>The targetRef is malformed, foreign or bound to another board or period (422 at start).</summary>
+        public const string TargetInvalid = "TARGET_INVALID";
+
+        /// <summary>The targetRef expired (422 at start). Load the targets again.</summary>
+        public const string TargetExpired = "TARGET_EXPIRED";
+
+        /// <summary>The opponent has no valid defense anymore (422 at start). Load the targets again.</summary>
+        public const string TargetUnavailable = "TARGET_UNAVAILABLE";
+
+        /// <summary>The attacking team in <c>context.initialState</c> breaks the simulation bounds (422 at start).</summary>
+        public const string TeamInvalid = "TEAM_INVALID";
+
+        /// <summary>The submitted score differs from the server simulation (422 at submit). The ticket is used up, nothing counts.</summary>
+        public const string ScoreMismatch = "SCORE_MISMATCH";
+
+        /// <summary>A simulation run was submitted with earned values (422 at submit). Simulation runs send no earned.</summary>
+        public const string EarnedNotAllowed = "EARNED_NOT_ALLOWED";
 
         // Fallbacks for failures without a server code
 

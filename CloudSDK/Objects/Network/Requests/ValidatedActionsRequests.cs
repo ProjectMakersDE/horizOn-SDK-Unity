@@ -6,7 +6,7 @@ namespace PM.horizOn.Cloud.Objects.Network.Requests
     /// Body of POST /api/v1/app/validated-actions/runs.
     /// A null or empty leaderboardKey is left out: the ticket is then not bound to a board.
     /// A null context (nothing declared) is left out as well, so the request equals the one of
-    /// older SDKs.
+    /// older SDKs. A null or empty targetRef (TASK-1206) is left out too.
     /// </summary>
     [Serializable]
     public class StartRunRequest
@@ -14,6 +14,12 @@ namespace PM.horizOn.Cloud.Objects.Network.Requests
         public string userId;
         public string leaderboardKey;
         public RunStartContextRequest context;
+
+        /// <summary>
+        /// Sealed opponent reference from <c>ValidatedActionsManager.GetTargets</c> (TASK-1206), sent
+        /// unchanged. Left out when null or empty.
+        /// </summary>
+        public string targetRef;
     }
 
     /// <summary>

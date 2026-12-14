@@ -94,6 +94,45 @@ namespace PM.horizOn.Cloud.Helper
                 playerValues = PlayerValuesJson.State(values)
             };
         }
+        /// <summary>
+        /// Target list of a board with targeting (TASK-1206). <c>own</c> and <c>period</c> stay null
+        /// when the server sends null, positions, scores and distances are read from their original
+        /// lexemes.
+        /// </summary>
+        public static ValidatedTargets Targets(string json)
+        {
+            var fields = JsonFragments.Object(json);
+            var result = JsonUtility.FromJson<ValidatedTargets>(json);
+            result.period = OptionalRange(fields, "period");
+            result.serverTime = OptionalString(fields, "serverTime");
+            if (fields.TryGetValue("own", out var own) && own != "null")
+            {
+                var entry = JsonFragments.Object(own);
+                if (!entry.ContainsKey("position") || !entry.ContainsKey("score")) throw new FormatException("Validated targets own entry invalid");
+                result.own = new ValidatedTargetOwnEntry
+                {
+                    position = Number(entry["position"], 1, PlayerValuesManager.MaxSafeInteger),
+                    score = Number(entry["score"], -PlayerValuesManager.MaxSafeInteger, PlayerValuesManager.MaxSafeInteger)
+                };
+            }
+            else result.own = null;
+            var targets = fields.TryGetValue("targets", out var rawTargets) && rawTargets != "null" ? JsonFragments.Array(rawTargets) : new List<string>();
+            if (result.targets == null && targets.Count == 0) result.targets = Array.Empty<ValidatedTarget>();
+            if (result.targets == null || result.targets.Length != targets.Count) throw new FormatException("Validated targets invalid");
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var target = JsonFragments.Object(targets[i]);
+                foreach (string key in new[] { "targetRef", "targetUserId", "distance" })
+                    if (!target.TryGetValue(key, out var value) || value == "null") throw new FormatException("Validated target field missing");
+                var row = result.targets[i];
+                // A fallback opponent may have no entry in the period yet: position and score then read as 0.
+                row.position = target.TryGetValue("position", out var position) && position != "null" ? Number(position, 0, PlayerValuesManager.MaxSafeInteger) : 0;
+                row.score = target.TryGetValue("score", out var score) && score != "null" ? Number(score, -PlayerValuesManager.MaxSafeInteger, PlayerValuesManager.MaxSafeInteger) : 0;
+                row.distance = Number(target["distance"], 1, PlayerValuesManager.MaxSafeInteger);
+                if (row.profile == null) row.profile = new HorizonPlayerProfile();
+            }
+            return result;
+        }
         private static LeaderboardPeriodRange OptionalRange(Dictionary<string, string> fields, string name)
         {
             if (!fields.TryGetValue(name, out var raw) || raw == "null") return null;

@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using PM.horizOn.Cloud.Core;
 using PM.horizOn.Cloud.Enums;
+using PM.horizOn.Cloud.Objects.Network.Requests;
 using PM.horizOn.Cloud.Objects.Network.Responses;
 using PM.horizOn.Cloud.Transport;
 using PM.horizOn.Cloud.Service;
@@ -92,6 +93,63 @@ namespace PM.horizOn.Cloud.Manager
             if (!ReferenceEquals(network, HorizonApp.Network) || scope != RunScope()) return FailLocally<PlayerState>("STALE_RESPONSE", "Validated state changed during logging");
             HorizonApp.Events.Publish(EventKeys.ValidatedStateLoaded, state);
             return ReferenceEquals(network, HorizonApp.Network) && scope == RunScope() ? state : FailLocally<PlayerState>("STALE_RESPONSE", "Validated state changed during callback");
+        }
+
+        /// <summary>
+        /// Load the opponents of a board with targeting (TASK-1206,
+        /// GET /api/v1/app/validated-actions/targets): up to the configured number of players directly
+        /// ahead of the signed-in player, nearest first. A win against a target earns its
+        /// <see cref="ValidatedTarget.distance"/>. Start the attack with
+        /// <see cref="ValidatedActionsManager.StartRun(string, ValidatedRunContext, string)"/> and the
+        /// target's <see cref="ValidatedTarget.targetRef"/>. No cache: every call asks the server.
+        /// </summary>
+        /// <param name="leaderboardKey">Board with targeting in the rules</param>
+        /// <returns>The targets, or null on failure (then <see cref="ValidatedActionsManager.LastErrorCode"/> is set,
+        /// for example SESSION_REQUIRED, BOARD_KEY_REQUIRED or LEADERBOARD_NOT_FOUND)</returns>
+        public async Task<ValidatedTargets> GetTargets(string leaderboardKey)
+        {
+            if (!ValidatedActionsTransportContract.TryCreateGetTargetsPlan(
+                    UserManager.Instance.CurrentUser,
+                    HorizonApp.Network.GetSessionToken(),
+                    leaderboardKey,
+                    out var plan,
+                    out var localError))
+            {
+                return FailLocally<ValidatedTargets>(localError, localError == ValidatedActionsErrorCodes.BoardKeyRequired
+                    ? "Validated targets need a board key"
+                    : "User must be signed in to load validated targets");
+            }
+
+            var network = HorizonApp.Network; string scope = RunScope();
+            var response = await network.GetAsync<ValidatedTargets>(plan.Endpoint, useSessionToken: plan.UseSessionToken);
+
+            if (!ReferenceEquals(network, HorizonApp.Network) || scope != RunScope()) return FailLocally<ValidatedTargets>("STALE_RESPONSE", "Validated targets identity changed");
+            if (!response.IsSuccess || response.Data == null)
+            {
+                LastErrorCode = ResolveErrorCode(response);
+                HorizonApp.Log.Error($"Validated targets load failed ({LastErrorCode}): {response.Error}");
+                return null;
+            }
+
+            LastErrorCode = null;
+            HorizonApp.Log.Info($"Validated targets loaded: {response.Data.targets.Length} targets");
+            return response.Data;
+        }
+
+        /// <summary>
+        /// Adopt the state a run start carried (TASK-1206, start costs). A start without a state keeps
+        /// the previous <see cref="CurrentState"/>.
+        /// </summary>
+        private void AdoptStartState(ValidatedRun run, string userId)
+        {
+            PlayerState cached = ValidatedActionsTransportContract.StateToCache(run.state);
+            if (cached == null || !BelongsToCurrentUser(userId))
+            {
+                return;
+            }
+
+            SetCurrentState(cached, userId);
+            HorizonApp.Events.Publish(EventKeys.ValidatedStateLoaded, cached);
         }
 
         partial void OnStateReceived(ValidatedSubmitResult result)
