@@ -1203,7 +1203,10 @@ in the next major version. Pass a board key as a named argument: `SubmitScore(12
 
 On failure `LeaderboardManager.Instance.LastErrorCode` holds the server `code` (for example
 `VALIDATED_SUBMIT_REQUIRED` or `PLAYER_BANNED`), `SESSION_REQUIRED` without a signed-in player, or an HTTP
-fallback code. `ListBoards()` returns `validatedOnly` (bool) for every board.
+fallback code. `ListBoards()` returns `validatedOnly` (bool) and `scoreMode` (`BEST` or `SUM`, null on
+older servers, see `LeaderboardScoreModes` and `IsSumMode`) for every board. A `SUM` board adds every
+accepted validated score of the period. A reward status carries `basis` (`RANK`, `SCORE` or `BOTH`,
+see `LeaderboardRewardBases`) and `scoreTier` (index of the highest score tier reached, -1 when none).
 
 #### Unity SDK Usage
 

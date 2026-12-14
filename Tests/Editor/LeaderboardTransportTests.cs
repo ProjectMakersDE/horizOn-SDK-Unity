@@ -187,6 +187,46 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That(PlayerValuesManager.Instance.CurrentState.values[0].balance, Is.EqualTo(600));
         }
 
+        [Test]
+        public async Task GetReward_ReadsScoreTierBasis_AndDefaultsWithoutIt()
+        {
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            var status = LeaderboardManager.Instance.GetReward("titan");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200,
+                AvailableReward.Substring(0, AvailableReward.Length - 1) + ",\"basis\":\"BOTH\",\"scoreTier\":2}");
+            var reward = await status;
+            Assert.That(reward.IsSuccess, Is.True);
+            Assert.That(reward.Data.basis, Is.EqualTo(LeaderboardRewardBases.Both));
+            Assert.That(reward.Data.scoreTier, Is.EqualTo(2));
+
+            incoming = _listener.GetContextAsync();
+            status = LeaderboardManager.Instance.GetReward("titan");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200,
+                AvailableReward.Substring(0, AvailableReward.Length - 1) + ",\"basis\":\"RANK\",\"scoreTier\":null}");
+            reward = await status;
+            Assert.That(reward.Data.basis, Is.EqualTo(LeaderboardRewardBases.Rank));
+            Assert.That(reward.Data.scoreTier, Is.EqualTo(-1), "a null score tier reads as -1");
+
+            incoming = _listener.GetContextAsync();
+            status = LeaderboardManager.Instance.GetReward("titan");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 200, AvailableReward);
+            reward = await status;
+            Assert.That(reward.Data.basis, Is.Null, "older servers send no basis");
+            Assert.That(reward.Data.scoreTier, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void BoardList_ReadsScoreMode_AndLeavesItNullOnOlderServers()
+        {
+            var list = PM.horizOn.Cloud.Helper.LeaderboardJson.Boards(
+                "{\"boards\":[{\"id\":\"b1\",\"key\":\"titan\",\"validatedOnly\":true,\"scoreMode\":\"SUM\"}," +
+                "{\"id\":\"b2\",\"key\":\"classic\",\"validatedOnly\":false}],\"totalElements\":2}");
+            Assert.That(list.boards[0].scoreMode, Is.EqualTo(LeaderboardScoreModes.Sum));
+            Assert.That(list.boards[0].IsSumMode, Is.True);
+            Assert.That(list.boards[1].scoreMode, Is.Null);
+            Assert.That(list.boards[1].IsSumMode, Is.False);
+        }
+
         [TestCase(404, "NO_REWARD")]
         [TestCase(409, "REWARD_NOT_FINAL")]
         [TestCase(409, "REWARD_CONFLICT")]

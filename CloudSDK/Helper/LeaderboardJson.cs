@@ -42,6 +42,7 @@ namespace PM.horizOn.Cloud.Helper
             {
                 var fields = JsonFragments.Object(boards[i]);
                 result.boards[i].period = fields.TryGetValue("period", out var raw) && raw != "null" ? Schedule(raw) : null;
+                result.boards[i].scoreMode = OptionalString(fields, "scoreMode");
             }
             return result;
         }
@@ -75,7 +76,9 @@ namespace PM.horizOn.Cloud.Helper
                 values = fields.TryGetValue("values", out var values) && values != "null" ? Amounts(values) : Array.Empty<PlayerValueAmount>(),
                 finalAt = OptionalString(fields, "finalAt"),
                 claimableUntil = OptionalString(fields, "claimableUntil"),
-                claimedAt = OptionalString(fields, "claimedAt")
+                claimedAt = OptionalString(fields, "claimedAt"),
+                basis = OptionalString(fields, "basis"),
+                scoreTier = OptionalInt(fields, "scoreTier", 0, int.MaxValue)
             };
         }
         public static LeaderboardRewardClaimResponse Claim(string json)

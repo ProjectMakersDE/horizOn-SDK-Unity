@@ -404,6 +404,13 @@ try again after `finalAt`), `REWARD_CONFLICT` (409, a parallel claim, retry is f
 `RATE_LIMITED` once the SDK's own 429 retries are used up. An unclaimed reward expires when the
 following period ends (`claimableUntil`).
 
+A board can also add scores instead of keeping the best one: `ListBoards()` returns `scoreMode`
+(`BEST` or `SUM`, null on older servers, `IsSumMode`). A `SUM` board accepts only validated runs and
+adds every accepted score of the period. Besides rank tiers a board can pay score tiers (a reward for
+reaching a score). The reward status then carries `basis` (`RANK`, `SCORE` or `BOTH`, the two are
+added into one reward) and `scoreTier` (index of the highest tier reached, -1 when none). Claiming
+works the same way.
+
 ### Cloud Saves
 
 Sign in before saving or loading. JSON and binary operations send the current player's

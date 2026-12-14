@@ -101,6 +101,15 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// </summary>
         public bool validatedOnly;
 
+        /// <summary>
+        /// How validated runs count (TASK-1206): <c>BEST</c> keeps the best score, <c>SUM</c> adds every
+        /// accepted score of the period. Null on servers without score modes, which means BEST.
+        /// </summary>
+        public string scoreMode;
+
+        /// <summary>True when the board adds scores (<c>scoreMode</c> is SUM).</summary>
+        public bool IsSumMode => scoreMode == LeaderboardScoreModes.Sum;
+
         public string createdAt;
         public string updatedAt;
 
@@ -187,6 +196,33 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
     }
 
     /// <summary>
+    /// Values of <see cref="LeaderboardBoardResponse.scoreMode"/> (TASK-1206).
+    /// </summary>
+    public static class LeaderboardScoreModes
+    {
+        /// <summary>The player's best score counts (default).</summary>
+        public const string Best = "BEST";
+
+        /// <summary>Every accepted validated score of the period is added.</summary>
+        public const string Sum = "SUM";
+    }
+
+    /// <summary>
+    /// Values of <see cref="LeaderboardRewardStatus.basis"/> (TASK-1206).
+    /// </summary>
+    public static class LeaderboardRewardBases
+    {
+        /// <summary>The reward comes from the rank tiers only.</summary>
+        public const string Rank = "RANK";
+
+        /// <summary>The reward comes from the score tiers only.</summary>
+        public const string Score = "SCORE";
+
+        /// <summary>Rank and score tier rewards were added into one reward.</summary>
+        public const string Both = "BOTH";
+    }
+
+    /// <summary>
     /// Values of <see cref="LeaderboardRewardStatus.status"/>.
     /// </summary>
     public static class LeaderboardRewardStatuses
@@ -230,6 +266,18 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
 
         /// <summary>CLAIMED: when the reward was claimed.</summary>
         public string claimedAt;
+
+        /// <summary>
+        /// What the reward is based on (TASK-1206): one of <see cref="LeaderboardRewardBases"/>. Null on
+        /// servers without score tiers and when there is no reward.
+        /// </summary>
+        public string basis;
+
+        /// <summary>
+        /// Index of the highest score tier the player reached (TASK-1206), or -1 when no score tier
+        /// applies (JSON null or absent).
+        /// </summary>
+        public int scoreTier = -1;
 
         public bool IsAvailable => status == LeaderboardRewardStatuses.Available;
     }
