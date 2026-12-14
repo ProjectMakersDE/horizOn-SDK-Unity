@@ -11,6 +11,7 @@ namespace PM.horizOn.Cloud.Helper
     internal static class AchievementsJson
     {
         internal static bool ValidKey(string key) => key != null && Regex.IsMatch(key, @"\A[a-z0-9][a-z0-9._-]{0,23}\z");
+        internal static bool ValidSteamApiName(string name) => name != null && Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,128}\z");
         internal static bool ValidVersion(string version) => version != null && Regex.IsMatch(version, @"\A[0-9a-f]{64}\z");
         public static AchievementsSnapshot Snapshot(string json)
         {
@@ -30,6 +31,9 @@ namespace PM.horizOn.Cloud.Helper
             var result = new AchievementUnlockResponse { achievements = Snapshot(f["achievements"]), replayed = Flag(f["replayed"]),
                 newlyUnlocked = Rows(f["newlyUnlocked"], 1, Key, k => k), deliveryResults = Rows(f["deliveryResults"], 1, Outcome, r => r.key) };
             if (result.newlyUnlocked.Length != (result.replayed ? 0 : 1)) throw new FormatException("Replayed achievement cannot be new");
+            // Servers before Steam Integration omit the field.
+            if (f.TryGetValue("newlyUnlockedSteamApiNames", out var steam) && steam != "null")
+                result.newlyUnlockedSteamApiNames = Rows(steam, result.newlyUnlocked.Length, SteamApiName, n => n);
             return result;
         }
         public static AchievementDeliveryResponse Delivery(string json)
@@ -41,7 +45,9 @@ namespace PM.horizOn.Cloud.Helper
         {
             var f = JsonFragments.Object(json);
             var result = new AchievementDefinition { key = Key(f["key"]), name = Text(f["name"]), description = Text(f["description"]), imageUrl = OptionalText(f, "imageUrl"),
+                steamApiName = OptionalText(f, "steamApiName"),
                 hidden = Flag(f["hidden"]), active = Flag(f["active"]), mode = Text(f["mode"]), rewards = new InboxAttachment { values = Amounts(JsonFragments.Object(f["rewards"])["values"]) } };
+            if (result.steamApiName != null && !ValidSteamApiName(result.steamApiName)) throw new FormatException("Achievement Steam API name invalid");
             if (string.IsNullOrWhiteSpace(result.name) || Encoding.UTF8.GetByteCount(result.name) > 120 || Encoding.UTF8.GetByteCount(result.description) > 512) throw new FormatException("Achievement text invalid");
             if (result.imageUrl != null && (result.imageUrl.Length > 2048 || !Uri.TryCreate(result.imageUrl, UriKind.Absolute, out var uri)
                 || (uri.Scheme != "http" && uri.Scheme != "https") || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))) throw new FormatException("Achievement image URL invalid");
@@ -93,6 +99,7 @@ namespace PM.horizOn.Cloud.Helper
             for (int i = 0; i < raw.Count; i++) { result[i] = parse(raw[i]); if (!keys.Add(identity(result[i]))) throw new FormatException("Achievement duplicate key"); }
             return result;
         }
+        private static string SteamApiName(string json) { string value = Text(json); if (!ValidSteamApiName(value)) throw new FormatException("Achievement Steam API name invalid"); return value; }
         private static string Key(string json) { string value = Text(json); if (!ValidKey(value)) throw new FormatException("Achievement key invalid"); return value; }
         private static string State(string json) { string value = Text(json); if (value != "complete" && value != "none" && value != "pending" && value != "delivered") throw new FormatException("Achievement reward state invalid"); return value; }
         private static string Text(string json) => JsonFragments.String(json);
@@ -115,6 +122,7 @@ namespace PM.horizOn.Cloud.Helper
         internal static AchievementUnlockResponse Clone(AchievementUnlockResponse source) => source == null ? null : new AchievementUnlockResponse
         {
             achievements = Clone(source.achievements), newlyUnlocked = Copy(source.newlyUnlocked, value => value),
+            newlyUnlockedSteamApiNames = Copy(source.newlyUnlockedSteamApiNames, value => value),
             replayed = source.replayed, deliveryResults = Copy(source.deliveryResults, Clone)
         };
         internal static AchievementDeliveryResponse Clone(AchievementDeliveryResponse source) => source == null ? null : new AchievementDeliveryResponse
@@ -122,7 +130,7 @@ namespace PM.horizOn.Cloud.Helper
         internal static AchievementDefinition[] CloneDefinitions(AchievementDefinition[] source) => Copy(source, Clone);
         private static AchievementDefinition Clone(AchievementDefinition source) => source == null ? null : new AchievementDefinition
         {
-            key = source.key, name = source.name, description = source.description, imageUrl = source.imageUrl,
+            key = source.key, name = source.name, description = source.description, imageUrl = source.imageUrl, steamApiName = source.steamApiName,
             mode = source.mode, hidden = source.hidden, active = source.active,
             condition = source.condition == null ? null : new AchievementCondition
             { statisticKey = source.condition.statisticKey, threshold = source.condition.threshold },

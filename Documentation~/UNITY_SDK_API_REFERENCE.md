@@ -421,31 +421,63 @@ else
 
 ---
 
-### Link Guest Account
+### Link Account
 
 **Endpoint**: `POST /api/v1/app/user-management/link`
 
-**Description**: Switch a signed-in guest (anonymous) account to EMAIL, GOOGLE or APPLE and keep the same user ID. The session token keeps working; the guest anonymous token is deleted on the server and by the SDK. Errors: 409 (email/provider account taken or account is not a guest), 401 (invalid session), 400 (weak password, bad token, `APPLE_NOT_CONFIGURED`, `INVALID_APPLE_TOKEN`).
+**Description**: Add EMAIL, GOOGLE, APPLE or STEAM to the signed-in account and keep the same user ID. A guest (anonymous) account becomes that account type, its anonymous token is deleted on the server and by the SDK. A non guest account keeps its sign in method and gains the provider. The session token keeps working. Errors carry an `authStatus`: `PROVIDER_ALREADY_SET` (409, the user has this provider), `PROVIDER_ALREADY_LINKED` (409, another user owns it), 401 (invalid session), 400 (weak password, bad token, `APPLE_NOT_CONFIGURED`, `INVALID_APPLE_TOKEN`) and the Steam statuses of Steam Sign In.
 
-**Request Body**: `userId`, `sessionToken`, `type` (`EMAIL | GOOGLE | APPLE`), plus `email` and `password` (EMAIL), `googleAuthorizationCode` and `googleRedirectUri` (GOOGLE) or `appleIdentityToken` (APPLE).
+**Request Body**: `userId`, `sessionToken`, `type` (`EMAIL | GOOGLE | APPLE | STEAM`), plus `email` and `password` (EMAIL), `googleAuthorizationCode` and `googleRedirectUri` (GOOGLE), `appleIdentityToken` (APPLE) or `steamTicket` (STEAM).
 
-**Response (200 OK)**: `authStatus` is `USER_NOT_VERIFIED` for EMAIL (verification mail sent) and `AUTHENTICATED` for GOOGLE and APPLE.
+**Response (200 OK)**: `authStatus` is `USER_NOT_VERIFIED` for EMAIL (verification mail sent) and `AUTHENTICATED` for GOOGLE, APPLE and STEAM. STEAM adds `steamId`.
 
 #### Unity SDK Usage
 
 ```csharp
 using PM.horizOn.Cloud.Manager;
 
-// Requires a signed-in guest account (SignUpAnonymous / RestoreAnonymousSession)
+// Requires a signed-in account (guest or non guest)
 bool linked = await UserManager.Instance.LinkEmail("user@example.com", "password");
 // bool linked = await UserManager.Instance.LinkGoogle(googleAuthorizationCode, redirectUri);
 // bool linked = await UserManager.Instance.LinkApple(identityToken);
+// SteamAuthResult steam = await UserManager.Instance.LinkSteam(ticketHex); // steam.ErrorCode, steam.SteamId
 
 if (linked)
 {
     var user = UserManager.Instance.CurrentUser; // same UserId, IsAnonymous == false
 }
-// Events: EventKeys.UserLinkRequested, UserLinkSuccess, UserLinkFailed (error code string)
+// Events: EventKeys.UserLinkRequested, UserLinkSuccess, UserLinkFailed (authStatus or error string)
+```
+
+---
+
+### Steam Sign In
+
+**Endpoint**: `POST /api/v1/app/user-management/signin` with `type: STEAM`
+
+**Request Body**: `type`, `steamTicket` (hex from `GetAuthTicketForWebApi("horizon")`, 1 to 4096 characters), `createIfMissing` (the SDK sends `true` by default), optional `displayName` (used only when the user is created).
+
+**Response (200 OK)**: the sign in response plus `created` and `steamId`.
+
+**Errors** (`authStatus`): `INVALID_STEAM_TICKET` (401), `STEAM_NOT_CONFIGURED` (400), `STEAM_NOT_OWNED` (403), `STEAM_UNAVAILABLE` (503, nothing created), `USER_NOT_FOUND` (404, only with `createIfMissing: false`). Against a simpleServer the SDK reports `NOT_SUPPORTED`.
+
+#### Unity SDK Usage
+
+```csharp
+using PM.horizOn.Cloud.Core;
+using PM.horizOn.Cloud.Manager;
+
+// ticketHex: Steamworks.NET SteamUser.GetAuthTicketForWebApi(HorizonSteam.TicketIdentity), bytes as hex.
+// Request a fresh ticket for every call. The SDK sends it once and never retries.
+SteamAuthResult result = await UserManager.Instance.SignInSteam(ticketHex, displayName: personaName);
+if (result.IsSuccess)
+{
+    Debug.Log($"{result.UserId} {result.SteamId} created: {result.Created}"); // CurrentUser.AuthType == "STEAM"
+}
+else
+{
+    Debug.LogError(result.ErrorCode); // SteamErrorCodes.*
+}
 ```
 
 ---
@@ -1946,7 +1978,9 @@ out-of-order unknown IDs can receive `OPERATION_EXPIRED` sooner. Reconcile an un
 operation before deciding to report another session.
 
 Snapshots expose `definitionVersion`, `definitions`, `revision`, `values` with `hasValue` and
-`period`, `operationWindow`, and `newlyUnlocked` for achievement integration. The Unity SDK
+`period`, `operationWindow`, and `newlyUnlocked` for achievement integration. Steam Integration adds
+`newlyUnlockedSteamApiNames`, the Steam API names of the newly unlocked achievements that have one
+(empty when none or from an older server). The Unity SDK
 preserves cached definitions when JsonUtility materializes an unchanged null catalog as an
 empty array. A higher definition version invalidates the old counter projection. Optional
 `maxPerUpdate` is omitted by the server; Unity uses `HasMaxPerUpdate`/zero for absence.
@@ -1971,6 +2005,8 @@ No statistics read is added to login, run-start or cloud-save operations.
 ANONYMOUS
 EMAIL
 GOOGLE
+APPLE
+STEAM
 ```
 
 #### UserAuthStatus
@@ -2278,12 +2314,14 @@ transport attempt after an uncertain result. No SDK retry creates a replacement 
 | `POST /api/v1/app/achievements/unlock {userId,key}` | `Task<AchievementUnlockResult> Unlock(string userId, string key)` |
 | `POST /api/v1/app/achievements/rewards/deliver {userId,keys}` | `Task<AchievementDeliveryResult> DeliverRewards(string userId, IList<string> keys)` |
 
-Response types expose `IsSuccess`, `Data`, `ErrorCode`, `Error`. `AchievementsSnapshot` contains `userId`, `revision`, `definitionVersion`, `definitions`, `progress`, `limits`, `serverTime`. Unlock data includes `achievements`, `newlyUnlocked`, `replayed`, `deliveryResults`; delivery data includes `achievements`, `results`. Compact progress and status results use `complete`; fresh unlocks return no deliveryResults. Nullable legacy dates, Inbox IDs and pending payloads stay readable for migration.
+Response types expose `IsSuccess`, `Data`, `ErrorCode`, `Error`. `AchievementsSnapshot` contains `userId`, `revision`, `definitionVersion`, `definitions`, `progress`, `limits`, `serverTime`. Unlock data includes `achievements`, `newlyUnlocked`, `newlyUnlockedSteamApiNames`, `replayed`, `deliveryResults`; delivery data includes `achievements`, `results`. Compact progress and status results use `complete`; fresh unlocks return no deliveryResults. Nullable legacy dates, Inbox IDs and pending payloads stay readable for migration.
 
 Fresh achievements atomically grant rewards with the durable unlock. Compact progress uses `rewardState:"complete"` and `unlockedAt:null`; it creates no new pending reward or Inbox entry. `DeliverRewards` is a compatibility/status call for one to eight original keys, not a second grant. Retained legacy `pendingReward`/`inboxEntryId` fields describe old accepted rewards only; unresolved originals require explicit source migration (`MIGRATION_REQUIRED`), never reconstruction from current definitions or automatic regrant. Repeat an uncertain manual unlock with the same key, and read current Player Values instead of adding reward deltas locally.
 
 An opaque version can be used conditionally only with matching player/session metadata. Null metadata retains that cache and an empty array clears it. `CurrentAchievements` is a defensive copy. `ClearCache()` preserves anti-rollback revision/time watermarks; identity changes reset scope and fence in-flight replies. There is no automatic fetch, polling or currency addition. Repeat original manual/delivery keys. Only retained legacy rewards can refer to an Inbox claim; new compact unlocks require no claim. Use the existing Inbox sample's fresh-selection guard before persisting a new claim; replay only the saved original entry ID after uncertainty. See `Samples~/Examples/Features/AchievementsExample.cs` for explicit actions and statistics integration.
 
+
+Steam Integration: each definition has a nullable `steamApiName` (letters, digits, underscore, up to 128). `AchievementUnlockResult.NewlyUnlockedSteamApiNames` lists the Steam names to set with `SteamUserStats.SetAchievement`, in the order of `newlyUnlocked`. `IReadOnlyList<string> GetUnlockedSteamApiNames()` returns the Steam names of all unlocked achievements in the cached state of `GetAchievements` or `Unlock` without a request, for the backfill after linking Steam to an older account.
 
 ## Friends
 
@@ -2306,3 +2344,17 @@ Every action body contains `userId`, `targetUserId`, `expectedRevision`; only ac
 Wrappers expose `IsSuccess`, `Data`, `ErrorCode`, `Error`. `FriendsSnapshot` has `userId`, safe64 `revision`, canonical `friendCode`, `friends`, `incoming`, `outgoing`, `blocked`, `limits`, `serverTime`. Friend rows contain `userId`, `since`, public `display`, nullable `lastActiveAt`; request rows contain `userId`, `requestId`, `createdAt`, public `display`; blocks contain only `userId`, `blockedAt`. `FriendLookup` has `userId`, `friendCode`, `display`. Public nullable names/avatar/frame values remain null, and missing activity means unknown, never online. Current limits are authoritative for new additions; retained above-tier lists remain readable. DTOs live in `PM.horizOn.Cloud.Objects.Network.Responses`.
 
 `CurrentFriends` returns independent nested copies. `ClearCache()` keeps anti-rollback revision/time watermarks, while identity changes reset scope and invalidate pending responses. Optional own-player `friends:<userId>` events only invalidate; HTTP refresh is an explicit game lifecycle/button action. No automatic signup, poll or socket connection. `Samples~/Examples/Features/FriendsExample.cs` demonstrates exact lookup, saved original mutations and explicit refresh after conflicts. Its game UI callbacks also fence the public read-only `NetworkService.ContextGeneration` counter.
+
+## Steam Friends
+
+**Manager:** `PM.horizOn.Cloud.Manager.SteamIntegrationManager.Instance`. Requires the current player's Bearer session and a Steam ID on the user (sign in or link with Steam first).
+
+| REST | Unity |
+|---|---|
+| `POST /api/v1/app/steam/friends/match {userId,steamIds}` | `Task<SteamFriendMatchResult> MatchSteamFriends(IEnumerable<string> steamIds)` |
+
+The SDK removes duplicate IDs and rejects IDs that are not 17 digits (`INVALID_REQUEST`) before any request. The server accepts up to 2000 IDs and one call per user every 600 seconds (defaults). The call makes one transport attempt. `SteamFriendMatchResult` exposes `IsSuccess`, `Data`, `ErrorCode`, `Error` and `RetryAfterSeconds` (from `retryAfterSeconds` or the `Retry-After` header when `ErrorCode` is `RATE_LIMITED`). `Data` holds `matches` (`steamId`, `userId`, public `display`, `state`), `autoFriends` and `friendsRevision`. `state` is `FRIEND`, `REQUEST_SENT`, `INCOMING`, `LIMIT_REACHED`, `BLOCKED_OR_UNAVAILABLE` or `NONE`. Only Steam IDs of the request appear, anything else fails with `INVALID_RESPONSE`.
+
+When `friendsRevision` differs from the cached `FriendsManager.CurrentFriends`, the SDK reloads the friends cache with `GetFriends`. Without a cached snapshot nothing is reloaded.
+
+Errors: `STEAM_NOT_LINKED` (400), `INVALID_REQUEST` (400), `SESSION_REQUIRED` (401), `RATE_LIMITED` (429), `NOT_SUPPORTED` (route missing, simpleServer).

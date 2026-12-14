@@ -50,6 +50,8 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         public string operationId;
         public bool replayed;
         public string[] newlyUnlocked;
+        /// <summary>Steam API names of the newly unlocked achievements that have one. Empty when none.</summary>
+        public string[] newlyUnlockedSteamApiNames = Array.Empty<string>();
     }
 
     public static class StatisticsErrorCodes

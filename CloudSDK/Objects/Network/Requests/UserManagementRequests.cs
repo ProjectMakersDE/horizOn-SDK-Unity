@@ -60,11 +60,12 @@ namespace PM.horizOn.Cloud.Objects.Network.Requests
     {
         public string userId;
         public string sessionToken;
-        public string type; // EMAIL, GOOGLE, APPLE
+        public string type; // EMAIL, GOOGLE, APPLE, STEAM
         public string email;
         public string password;
         public string googleAuthorizationCode;
         public string googleRedirectUri;
         public string appleIdentityToken;
+        public string steamTicket;
     }
 }

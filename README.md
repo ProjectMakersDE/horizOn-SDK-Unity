@@ -16,7 +16,8 @@ Official Unity SDK for **horizOn** Backend-as-a-Service by [ProjectMakers](https
 
 | Feature | Manager | Description |
 |---------|---------|-------------|
-| 🔐 **Authentication** | `UserManager` | Anonymous, email, Google and Apple sign-in |
+| 🔐 **Authentication** | `UserManager` | Anonymous, email, Google, Apple and Steam sign-in, linking more providers to one account |
+| 🎮 **Steam Integration** | `UserManager`, `SteamIntegrationManager` | Steam sign in and linking, Steam friends who play, Steam API names of achievements |
 | 🏆 **Leaderboards** | `LeaderboardManager` | Global rankings and scores |
 | ☁️ **Cloud Save** | `CloudSaveManager` | Persist game data across devices |
 | ⏳ **Matches** | `MatchesManager` | Explicit asynchronous turns, immutable reports and original ranked-run recovery |
@@ -152,6 +153,7 @@ Attach one to an empty GameObject and press Play.
 | Inbox | `InboxExample.cs` (explicit screen reads and player claims) |
 | Achievements | `AchievementsExample.cs` (progress, manual unlock, pending handoff and saved Inbox claim) |
 | Friends | `FriendsExample.cs` (explicit lookup, saved original actions and reconciliation) |
+| Steam Integration | `SteamExample.cs` (Steamworks.NET sign in, friend match and Steam achievements, needs the define `STEAMWORKS_NET`) |
 | Matches | `MatchesExample.cs`, `MatchesSampleStore.cs` (two-player original intents, reports and guarded ranked runs) |
 | Items | `ItemsExample.cs`, `ItemsSampleStore.cs` (durable original purchase/CAS and GET-only recovery) |
 | Item Gifts | `ItemGiftsExample.cs`, `ItemGiftsSampleStore.cs`, `ItemGiftsQuickstart.cs` (reviewed send, durable original, decline and Inbox claims) |
@@ -195,12 +197,15 @@ await UserManager.Instance.SignUpEmail("user@example.com", "password", "DisplayN
 // Email sign-in
 await UserManager.Instance.SignInEmail("user@example.com", "password");
 
-// Switch a signed-in guest account to email, Google or Apple with the SAME user ID.
+// Add email, Google, Apple or Steam to the signed-in account with the SAME user ID.
+// A guest becomes that account type. A non guest keeps its sign in method and gains the provider.
 // EMAIL sends a verification mail (CurrentUser.IsEmailVerified stays false until verified).
 await UserManager.Instance.LinkEmail("user@example.com", "password");
 // await UserManager.Instance.LinkGoogle(googleAuthorizationCode, redirectUri);
 // await UserManager.Instance.LinkApple(identityToken);
-// Failures (e.g. email or provider account already taken) arrive via EventKeys.UserLinkFailed.
+// await UserManager.Instance.LinkSteam(ticketHex); // typed SteamAuthResult, see Steam Integration
+// Failures arrive via EventKeys.UserLinkFailed, for example PROVIDER_ALREADY_SET
+// (the user has this provider) or PROVIDER_ALREADY_LINKED (another user owns it).
 
 // Check authentication state
 if (UserManager.Instance.IsSignedIn)
@@ -253,6 +258,78 @@ For the non-iOS fallback you must set `AppleServicesId` and `AppleRedirectUri` o
 `HorizonConfig`, register the redirect URI on the Apple Developer Portal, and
 forward the `id_token` from your custom redirect handler back into the SDK via
 `HorizonAppleSignInBridge.DeliverWebToken(identityToken, firstName, lastName)`.
+
+### Steam Integration
+
+Players sign in with their Steam account, link Steam to an existing account, find Steam
+friends who play and get the Steam API names of their achievements. The SDK has **no
+Steamworks dependency**. Your game uses its own Steam library (Steamworks.NET, or
+Facepunch.Steamworks as an alternative) and passes values in. Configure Steam on the API key
+in the horizOn dashboard first (App ID and publisher key).
+
+Request the ticket with the identity `HorizonSteam.TicketIdentity` (`"horizon"`) and request a
+fresh ticket for every `SignInSteam` and `LinkSteam` call. The SDK sends each ticket exactly
+once and never retries it.
+
+```csharp
+using PM.horizOn.Cloud.Core;
+using PM.horizOn.Cloud.Manager;
+
+// 1. Login. Creates the player on first start (createIfMissing defaults to true).
+// Steamworks.NET: SteamUser.GetAuthTicketForWebApi(HorizonSteam.TicketIdentity), ticket bytes as hex.
+SteamAuthResult login = await UserManager.Instance.SignInSteam(ticketHex, SteamFriends.GetPersonaName());
+if (login.IsSuccess) Debug.Log($"{login.UserId} Steam {login.SteamId}, created: {login.Created}");
+else Debug.LogError(login.ErrorCode); // see the status table below
+
+// Or link Steam to the signed in guest, email, Google or Apple account (same user ID).
+SteamAuthResult linked = await UserManager.Instance.LinkSteam(freshTicketHex);
+
+// 2. Steam friends who play, once per session (17 digit Steam IDs from your Steam library).
+SteamFriendMatchResult matches = await SteamIntegrationManager.Instance.MatchSteamFriends(steamIds);
+foreach (var match in matches.Data?.matches ?? new SteamFriendMatch[0])
+    Debug.Log($"{match.display.name}: {match.state}");
+
+// 3. Achievements: horizOn unlocks, the game sets the Steam achievement.
+var unlock = await AchievementsManager.Instance.Unlock(userId, "first_win");
+foreach (var name in unlock.NewlyUnlockedSteamApiNames) SteamUserStats.SetAchievement(name);
+SteamUserStats.StoreStats();
+
+// 4. Backfill after linking Steam to an older account (from the cached achievement state).
+await AchievementsManager.Instance.GetAchievements(userId);
+foreach (var name in AchievementsManager.Instance.GetUnlockedSteamApiNames()) SteamUserStats.SetAchievement(name);
+SteamUserStats.StoreStats();
+```
+
+| Status (`ErrorCode`) | When |
+|---|---|
+| `INVALID_STEAM_TICKET` | Valve rejected the ticket, or identity or App ID do not match. A malformed ticket fails before any request |
+| `STEAM_NOT_CONFIGURED` | Steam is off on the API key, or App ID or publisher key are missing |
+| `STEAM_NOT_OWNED` | Require ownership is on and the account does not own the app |
+| `STEAM_UNAVAILABLE` | Valve did not answer. Nothing was created. Retry with a fresh ticket |
+| `USER_NOT_FOUND` | `SignInSteam(..., createIfMissing: false)` and no user owns this Steam ID |
+| `PROVIDER_ALREADY_SET` | Link: the user already has this provider |
+| `PROVIDER_ALREADY_LINKED` | Link: another user of this API key owns this provider account |
+| `STEAM_NOT_LINKED` | Match: the signed in user has no Steam ID |
+| `RATE_LIMITED` | Match: one call per 10 minutes, wait `RetryAfterSeconds` |
+| `NOT_SUPPORTED` | The server has no Steam support (self hosted simpleServer) |
+
+`SteamErrorCodes` holds these values as constants. Sign in and link also publish the usual
+`UserSignIn*` and `UserLink*` events with the same status. After a successful sign in,
+`CurrentUser.AuthType` is `STEAM` and `CurrentUser.SteamId` holds the Steam ID.
+
+`MatchSteamFriends` removes duplicates, rejects IDs that are not 17 digits before any request
+and sends one attempt. The server accepts up to 2000 IDs (default). Each match has `steamId`,
+`userId`, the public `display` of Friends and a `state`: `FRIEND`, `REQUEST_SENT`, `INCOMING`,
+`LIMIT_REACHED`, `BLOCKED_OR_UNAVAILABLE` or `NONE` (auto friends off). With auto friends on,
+the call creates and accepts Steam friend requests on the server. When the returned
+`friendsRevision` differs from the cached `FriendsManager.CurrentFriends`, the SDK reloads the
+friends cache.
+
+The manager is called `SteamIntegrationManager`, so it never clashes with the global `SteamManager`
+MonoBehaviour that Steamworks.NET's sample adds to many projects.
+
+The `SteamExample.cs` sample shows all four steps with Steamworks.NET. It compiles only with the
+scripting define `STEAMWORKS_NET`, so importing the sample without Steamworks.NET is safe.
 
 ### Leaderboards
 
@@ -994,7 +1071,12 @@ The statistics sample scopes saved batches to the project API key and player. An
 | `Unlock(userId, originalKey)` | `AchievementUnlockResult` |
 | `DeliverRewards(userId, originalKeys)` | `AchievementDeliveryResult` |
 
-Each result exposes `IsSuccess`, `Data`, `ErrorCode`, `Error`. Snapshot `Data` contains `userId`, `revision`, opaque `definitionVersion`, `definitions`, `progress`, `limits` and `serverTime`. Unlock `Data` contains `achievements`, `newlyUnlocked`, `replayed` and `deliveryResults`; delivery `Data` contains `achievements` and per-key `results`. Namespaces follow the other managers and response DTOs.
+Each result exposes `IsSuccess`, `Data`, `ErrorCode`, `Error`. Snapshot `Data` contains `userId`, `revision`, opaque `definitionVersion`, `definitions`, `progress`, `limits` and `serverTime`. Unlock `Data` contains `achievements`, `newlyUnlocked`, `newlyUnlockedSteamApiNames`, `replayed` and `deliveryResults`; delivery `Data` contains `achievements` and per-key `results`. Namespaces follow the other managers and response DTOs.
+
+Steam Integration: each definition has a nullable `steamApiName`. `Unlock` results expose
+`NewlyUnlockedSteamApiNames` (empty when none) next to the unchanged `newlyUnlocked` keys, and
+statistic snapshots carry `newlyUnlockedSteamApiNames`. `GetUnlockedSteamApiNames()` lists the
+Steam names of all unlocked achievements in the cached state without a request. See Steam Integration.
 
 Use the currently authenticated player's `UserManager.Instance.CurrentUser.UserId`; all calls attach that player's Bearer session and current project key. No call signs up, polls or opens a socket. `CurrentAchievements` returns a defensive copy; `ClearCache()` invalidates on matching own-player `achievements:<userId>` realtime metadata or reconnect, followed by an explicit HTTP refresh. Host/project/session changes, including switching away and back, invalidate cached metadata and late results. Revision/time watermarks survive a materialized-cache clear. Calls are serialized.
 

@@ -30,6 +30,23 @@ namespace PM.horizOn.Cloud.Manager
             RegisterEvent<UserData>(EventKeys.UserSignInSuccess, _ => SyncIdentity());
         }
         protected override void OnDisable() { ResetIdentity(); base.OnDisable(); }
+        /// <summary>
+        /// Steam API names of all unlocked achievements in the cached state of <see cref="GetAchievements"/> or
+        /// <see cref="Unlock"/>, for example to set them on Steam after linking Steam to an older account.
+        /// Makes no request. Empty when nothing is cached or no unlocked achievement has a Steam API name.
+        /// </summary>
+        public IReadOnlyList<string> GetUnlockedSteamApiNames()
+        {
+            SyncIdentity();
+            var names = new List<string>();
+            if (_current?.definitions == null || _current.progress == null) return names;
+            var byKey = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var definition in _current.definitions)
+                if (definition?.steamApiName != null) byKey[definition.key] = definition.steamApiName;
+            foreach (var unlocked in _current.progress)
+                if (unlocked != null && byKey.TryGetValue(unlocked.key, out var name)) names.Add(name);
+            return names;
+        }
         /// <summary>Invalidate on own-player realtime metadata or reconnect; no automatic read or poll.</summary>
         public void ClearCache()
         { SyncIdentity(); _epoch++; _current = null; _definitions = null; _definitionVersion = null; }

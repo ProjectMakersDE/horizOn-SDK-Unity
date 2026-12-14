@@ -149,9 +149,42 @@ namespace PM.horizOn.Cloud.Tests
         }
 
         [Test]
-        public async Task LinkEmail_WithoutGuestSession_FailsWithoutRequest()
+        public async Task LinkGoogle_NonGuestSession_AddsProviderAndKeepsSignInMethodAndGuestToken()
         {
-            SetCurrentUser(new UserData { UserId = "user-1149", AccessToken = "session-token-1149", IsAnonymous = false });
+            // TASK-1199: a non guest account may add a provider it does not have yet.
+            SetCurrentUser(new UserData { UserId = "user-1149", AccessToken = "session-token-1149", AuthType = "EMAIL", Email = "player@example.com", IsEmailVerified = true });
+
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<bool> linking = UserManager.Instance.LinkGoogle("google-code-1199");
+            HttpListenerContext context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(await ReadBody(context), Does.Contain("\"type\":\"GOOGLE\""));
+            await Respond(context, 200,
+                "{\"userId\":\"user-1149\",\"email\":\"player@example.com\",\"googleId\":\"g-1\",\"isVerified\":true,\"authStatus\":\"AUTHENTICATED\"}");
+
+            Assert.That(await linking, Is.True);
+            Assert.That(UserManager.Instance.CurrentUser.AuthType, Is.EqualTo("EMAIL"), "sign in method stays");
+            Assert.That(UserManager.Instance.HasCachedAnonymousToken(), Is.True, "another guest's stored token stays");
+        }
+
+        [Test]
+        public async Task LinkEmail_ProviderAlreadySet_PublishesStatus()
+        {
+            SetCurrentUser(new UserData { UserId = "user-1149", AccessToken = "session-token-1149", AuthType = "EMAIL" });
+            string failure = null;
+            EventService.Instance.Subscribe<string>(PM.horizOn.Cloud.Enums.EventKeys.UserLinkFailed, code => failure = code);
+
+            Task<HttpListenerContext> incoming = _listener.GetContextAsync();
+            Task<bool> linking = UserManager.Instance.LinkEmail("player@example.com", "Secret-1149");
+            await Respond(await WithTimeout(incoming, TimeSpan.FromSeconds(5)), 409, "{\"authStatus\":\"PROVIDER_ALREADY_SET\",\"message\":\"already set\"}");
+
+            Assert.That(await linking, Is.False);
+            Assert.That(failure, Is.EqualTo("PROVIDER_ALREADY_SET"));
+        }
+
+        [Test]
+        public async Task LinkEmail_WithoutSession_FailsWithoutRequest()
+        {
+            SetCurrentUser(new UserData());
 
             Assert.That(await UserManager.Instance.LinkEmail("player@example.com", "Secret-1149"), Is.False);
         }

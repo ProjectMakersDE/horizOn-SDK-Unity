@@ -151,6 +151,10 @@ namespace PM.horizOn.Cloud.Manager
                 return Fail<StatisticsSnapshot>(StatisticsErrorCodes.StateConflict);
             if (!AcceptDefinitions(snapshot.definitionVersion, snapshot.definitions)) return Fail<StatisticsSnapshot>(StatisticsErrorCodes.InvalidResponse);
             if (snapshot.values.Length != _definitions.Length) return Fail<StatisticsSnapshot>(StatisticsErrorCodes.InvalidResponse);
+            // Servers before Steam Integration omit the Steam names.
+            snapshot.newlyUnlockedSteamApiNames = snapshot.newlyUnlockedSteamApiNames ?? Array.Empty<string>();
+            foreach (var name in snapshot.newlyUnlockedSteamApiNames)
+                if (!PM.horizOn.Cloud.Helper.AchievementsJson.ValidSteamApiName(name)) return Fail<StatisticsSnapshot>(StatisticsErrorCodes.InvalidResponse);
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var value in snapshot.values)
                 if (value == null || !StatisticsTransportContract.ValidKey(value.key) || !keys.Add(value.key)
