@@ -8,6 +8,13 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>-1 means no cap; zero is a real cap of zero.</summary>
         public long dailyCap = -1;
         public bool HasDailyCap => dailyCap >= 0;
+        /// <summary>
+        /// Daily refill target of a definition (TASK-1206): on the first access of a new UTC day the
+        /// balance rises to this value if it is lower, without counting as earned. -1 means no refill
+        /// (JSON null or absent, also on older servers).
+        /// </summary>
+        public long dailyRefillTo = -1;
+        public bool HasDailyRefill => dailyRefillTo >= 1;
     }
     [Serializable] public class PlayerValueAmount { public string key; public long amount; }
     [Serializable] public class PlayerValueOffer

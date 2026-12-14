@@ -169,6 +169,20 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That(Manager.CurrentState.values.Length, Is.EqualTo(80)); Assert.That(Manager.CurrentState.values[0].balance, Is.EqualTo(33));
             Assert.That(Manager.CurrentState.values[0].earnedToday, Is.EqualTo(50)); Assert.That(Manager.CurrentState.values[0].dailyCap, Is.Zero);
         }
+        [Test] public async Task DefinitionsReadDailyRefillTo_AndMissingOrNullMeansNoRefill()
+        {
+            var incoming = _listener.GetContextAsync(); var pending = Manager.GetOffers(User); var context = await Timeout(incoming);
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/player-values/offers?userId=" + User));
+            await Respond(context, 200, "{\"definitionVersion\":1,\"serverTime\":\"2026-12-14T00:00:01Z\",\"definitions\":[" +
+                "{\"key\":\"pvp_ticket\",\"balance\":5,\"earnedToday\":0,\"dailyCap\":0,\"dailyRefillTo\":5}," +
+                "{\"key\":\"gold\",\"balance\":0,\"earnedToday\":0,\"dailyCap\":null,\"dailyRefillTo\":null}," +
+                "{\"key\":\"food\",\"balance\":0,\"earnedToday\":0,\"dailyCap\":null}],\"offers\":[]}");
+            var result = await pending; Assert.That(result.IsSuccess, Is.True);
+            Assert.That(result.Data.definitions[0].dailyRefillTo, Is.EqualTo(5)); Assert.That(result.Data.definitions[0].HasDailyRefill, Is.True);
+            Assert.That(result.Data.definitions[1].dailyRefillTo, Is.EqualTo(-1)); Assert.That(result.Data.definitions[1].HasDailyRefill, Is.False);
+            Assert.That(result.Data.definitions[2].dailyRefillTo, Is.EqualTo(-1), "older servers send no dailyRefillTo");
+            Assert.That(Manager.CurrentOffers.definitions[0].dailyRefillTo, Is.EqualTo(5), "the cached copy keeps the refill target");
+        }
         private static void SetUser(string id, string token) => typeof(UserManager).GetField("_currentUser", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(UserManager.Instance, new UserData { UserId = id, AccessToken = token });
         private static async Task<T> Timeout<T>(Task<T> task) { if (await Task.WhenAny(task, Task.Delay(5000)) != task) throw new TimeoutException(); return await task; }
         private static async Task Respond(HttpListenerContext context, int status, string body)

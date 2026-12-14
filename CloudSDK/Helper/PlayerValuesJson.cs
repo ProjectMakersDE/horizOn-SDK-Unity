@@ -59,7 +59,7 @@ namespace PM.horizOn.Cloud.Helper
                 return "{" + string.Join(",", JsonFragments.Object(raw).Select(pair => Quote(pair.Key) + ":" + Rewrite(pair.Value, pair.Key))) + "}";
             if (raw.StartsWith("[", StringComparison.Ordinal))
                 return "[" + string.Join(",", JsonFragments.Array(raw).Select(value => Rewrite(value, null))) + "]";
-            bool nullable = member == "dailyCap" || member == "purchasesPerDay";
+            bool nullable = member == "dailyCap" || member == "dailyRefillTo" || member == "purchasesPerDay";
             if (nullable && raw == "null") return "-1";
             if (nullable || member == "balance" || member == "earnedToday" || member == "amount" || member == "revision" || member == "definitionVersion")
             {
@@ -88,7 +88,7 @@ namespace PM.horizOn.Cloud.Helper
             else throw new ArgumentException("Unknown Player Values copy");
             return (T)copy;
         }
-        private static PlayerValueBalance Balance(PlayerValueBalance b) => new PlayerValueBalance { key = b.key, balance = b.balance, earnedToday = b.earnedToday, dailyCap = b.dailyCap };
+        private static PlayerValueBalance Balance(PlayerValueBalance b) => new PlayerValueBalance { key = b.key, balance = b.balance, earnedToday = b.earnedToday, dailyCap = b.dailyCap, dailyRefillTo = b.dailyRefillTo };
         private static PlayerValueAmount Amount(PlayerValueAmount a) => new PlayerValueAmount { key = a.key, amount = a.amount };
     }
 }
