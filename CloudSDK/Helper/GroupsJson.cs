@@ -68,6 +68,12 @@ namespace PM.horizOn.Cloud.Helper
             var f=Fields(raw);return new GroupPendingSnapshot{groupId=Uuid(f["groupId"]),revision=Number(f["revision"]),serverTime=Instant(f["serverTime"]),invitations=Rows(f["invitations"],int.MaxValue,PendingEntry,x=>x.userId),joinRequests=Rows(f["joinRequests"],int.MaxValue,PendingEntry,x=>x.userId)};
         }
         private static GroupPending PendingEntry(string raw) {var f=Fields(raw);return new GroupPending{userId=Uuid(f["userId"]),requestId=Uuid(f["requestId"]),issuerId=Uuid(f["issuerId"]),createdAt=OptionalInstant(f,"createdAt")};}
+        internal static PlayerGroupCardView GroupOf(string raw)
+        {
+            var f=Fields(raw);if(!f.TryGetValue("group",out var g))throw new FormatException("Groups card missing");if(g=="null")return new PlayerGroupCardView();
+            var c=Fields(g);return new PlayerGroupCardView{group=new PublicGroupCard{groupId=Uuid(c["groupId"]),name=Text(c["name"]),description=Optional(c,"description")??"",joinMode=Enum(c["joinMode"],"open","request","invite"),memberCount=Bound(c["memberCount"],int.MaxValue),maxMembers=Bound(c["maxMembers"],int.MaxValue),isMember=Flag(c["isMember"]),hasPendingRequest=Flag(c["hasPendingRequest"]),action=Enum(c["action"],"join","request","none")}};
+        }
+        private static bool Flag(string raw){if(raw=="true")return true;if(raw=="false")return false;throw new FormatException("Groups flag invalid");}
         internal static GroupMutationView Mutation(string raw) {var f=Fields(raw);return new GroupMutationView{groups=Mine(f["groups"]),group=f["group"]=="null"?null:Group(f["group"])};}
         private static T[] Rows<T>(string raw,int max,Func<string,T> parse,Func<T,string> key)
         {var rows=JsonFragments.Array(raw,maxBytes:RawBytes(raw),maxDepth:1024);if(rows.Count>max)throw new FormatException("Groups list bound");var ids=new HashSet<string>(StringComparer.OrdinalIgnoreCase);var result=new T[rows.Count];for(int i=0;i<result.Length;i++){result[i]=parse(rows[i]);if(!ids.Add(key(result[i])))throw new FormatException("Groups duplicate identity");}return result;}
@@ -83,7 +89,8 @@ namespace PM.horizOn.Cloud.Helper
               :value is GroupMemberView v?new GroupMemberView{userId=v.userId,role=v.role,joinedAt=v.joinedAt,display=new FriendDisplay{name=v.display.name,profile=new HorizonPlayerProfile{avatarId=v.display.profile.avatarId,frameId=v.display.profile.frameId,badges=(string[])v.display.profile.badges.Clone()}}}
               :value is GroupMembersView a?new GroupMembersView{groupId=a.groupId,revision=a.revision,serverTime=a.serverTime,nextAfterUserId=a.nextAfterUserId,members=Array.ConvertAll(a.members,Clone)}
               :value is GroupPendingSnapshot s?new GroupPendingSnapshot{groupId=s.groupId,revision=s.revision,serverTime=s.serverTime,invitations=Array.ConvertAll(s.invitations,Clone),joinRequests=Array.ConvertAll(s.joinRequests,Clone)}
-              :value is GroupMutationView x?new GroupMutationView{groups=Clone(x.groups),group=Clone(x.group)}:throw new ArgumentException("Unknown Groups clone type");return(T)copy;
+              :value is GroupMutationView x?new GroupMutationView{groups=Clone(x.groups),group=Clone(x.group)}
+              :value is PlayerGroupCardView o?new PlayerGroupCardView{group=o.group==null?null:new PublicGroupCard{groupId=o.group.groupId,name=o.group.name,description=o.group.description,joinMode=o.group.joinMode,memberCount=o.group.memberCount,maxMembers=o.group.maxMembers,isMember=o.group.isMember,hasPendingRequest=o.group.hasPendingRequest,action=o.group.action}}:throw new ArgumentException("Unknown Groups clone type");return(T)copy;
         }
     }
 }

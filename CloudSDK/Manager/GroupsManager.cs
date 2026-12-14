@@ -31,6 +31,25 @@ namespace PM.horizOn.Cloud.Manager
         public Task<GroupsResult<GroupView>> GetGroup(string userId,string groupId)=>Read<GroupView>(userId,groupId,"",null,50);
         public Task<GroupsResult<GroupMembersView>> GetMembers(string userId,string groupId,string afterUserId=null,int limit=50)=>Read<GroupMembersView>(userId,groupId,"/members",afterUserId,limit);
         public Task<GroupsResult<GroupPendingSnapshot>> GetPending(string userId,string groupId)=>Read<GroupPendingSnapshot>(userId,groupId,"/pending",null,50);
+        /// <summary>
+        /// Public alliance card of another player (TASK-1206, GET /groups/of/{targetUserId}): name, join mode, size and the
+        /// action the signed-in player may take ("join", "request" or "none"). Data.group is null when the player is in no group.
+        /// Read only: no cache and no revision fences. Bad IDs fail locally with INVALID_TARGET_USER.
+        /// </summary>
+        public async Task<GroupsResult<PlayerGroupCardView>> GetGroupOf(string userId,string targetUserId)
+        {
+            if(!Begin(userId,out var identity,out var epoch))return Failure<PlayerGroupCardView>(LastErrorCode);
+            if(!FriendsJson.IsUuid(targetUserId))return Failure<PlayerGroupCardView>("INVALID_TARGET_USER");
+            string path=Endpoint+"/of/"+Uri.EscapeDataString(targetUserId)+"?userId="+Uri.EscapeDataString(userId);
+            await _requests.WaitAsync();try{
+                if(!IsCurrent(identity,epoch))return Failure<PlayerGroupCardView>("STALE_RESPONSE");
+                var r=await HorizonApp.Network.GetAsync<PlayerGroupCardView>(path,true);
+                if(!IsCurrent(identity,epoch))return Failure<PlayerGroupCardView>("STALE_RESPONSE");
+                if(!r.IsSuccess)return Failure<PlayerGroupCardView>(ErrorCode(r),r.Error);
+                if(r.Data==null)return Failure<PlayerGroupCardView>("INVALID_RESPONSE");
+                LastErrorCode=null;return new GroupsResult<PlayerGroupCardView>{IsSuccess=true,Data=GroupsJson.Clone(r.Data)};
+            }finally{_requests.Release();}
+        }
         private async Task<GroupsResult<T>> Read<T>(string userId,string groupId,string suffix,string after,int limit)where T:class
         {
             if(!Begin(userId,out var identity,out var epoch))return Failure<T>(LastErrorCode);

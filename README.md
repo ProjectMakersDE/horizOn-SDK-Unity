@@ -1120,6 +1120,7 @@ Before a mutation, durably store its action, target UUID, original `expectedRevi
 | `GetGroup(userId, groupId)` | `GroupView` |
 | `GetMembers(userId, groupId, afterUserId: null, limit: 50)` | `GroupMembersView` |
 | `GetPending(userId, groupId)` | `GroupPendingSnapshot` |
+| `GetGroupOf(userId, targetUserId)` | `PlayerGroupCardView` (`group` null when the player is in no group) |
 | `CreateGroup(userId, expectedPlayerRevision, name, description: "", joinMode: "open", data: null)` | `GroupMutationView` |
 | `UpdateGroup(userId, groupId, expectedRevision, name, description, joinMode, data)` | `GroupMutationView` |
 | `JoinGroup`, `RequestJoin`, `LeaveGroup`, `DeleteGroup` `(userId, groupId, expectedRevision)` | `GroupMutationView` |
@@ -1127,6 +1128,8 @@ Before a mutation, durably store its action, target UUID, original `expectedRevi
 | `AcceptInvite`, `DeclineInvite`, `CancelRequest` `(userId, groupId, expectedRevision, requestId)` | `GroupMutationView` |
 | `CancelInvite`, `AcceptRequest`, `DeclineRequest` `(userId, groupId, expectedRevision, targetUserId, requestId)` | `GroupMutationView` |
 | `SetMemberRole(userId, groupId, expectedRevision, targetUserId, role)` | `GroupMutationView` |
+
+`GetGroupOf` reads the public alliance card of another player (for example from a chat): `groupId`, `name`, `description` (empty for invite-only groups), `joinMode`, `memberCount`, `maxMembers`, `isMember`, `hasPendingRequest` and `action` (`join`, `request` or `none`), never members or data. A bad target ID fails locally with `INVALID_TARGET_USER`.
 
 Data is `GroupJsonData.FromJson("{...}")`, an immutable original JSON object; `data.Json` preserves arbitrary keys, null and finite numeric lexemes, including integers beyond double precision. Omitted private `GroupView.data` and `myRole` remain null. Pass a received wrapper unchanged when editing other metadata. Creation defaults to `{}`; Update requires a data object. Current name/description/data-byte/data-depth policies are Admin System Config values. Former 120/1024/2048-byte and depth 16 defaults are not decoder or write ceilings. The Groups decoder uses an iterative grammar with a separate 1024-level technical nesting bound; it preserves retained metadata after policy reductions. Nullable public profile names/cosmetic IDs remain null. All DTO/cache copies are separate except immutable JSON wrappers.
 
