@@ -45,7 +45,7 @@ namespace PM.horizOn.Cloud.Manager
         internal static event Action<string, string> Snapshots;
         private static RealtimeManager _active;
         /// <summary>The live manager, if any. Looked up because edit mode calls no OnEnable.</summary>
-        internal static RealtimeManager Active => _active != null ? _active : (_active = FindFirstObjectByType<RealtimeManager>());
+        internal static RealtimeManager Active => _active != null ? _active : (_active = FindAnyObjectByType<RealtimeManager>());
         public event Action<string> ResyncRequired;
         public event Action<string, int> PollingRequired;
         public event Action<string> ConnectionError;

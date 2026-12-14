@@ -22,7 +22,7 @@ namespace PM.horizOn.Cloud.Base
                 if (_instance == null)
                 {
                     // Try to find existing instance in scene
-                    _instance = FindFirstObjectByType<T>();
+                    _instance = FindAnyObjectByType<T>();
 
                     // If not found, create a new GameObject with the manager component
                     if (_instance == null)
