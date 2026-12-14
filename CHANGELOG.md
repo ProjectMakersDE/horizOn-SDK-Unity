@@ -1,3 +1,18 @@
+# [1.18.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.17.0...v1.18.0) (2026-12-14)
+
+
+### Bug Fixes
+
+* **steam:** describe linking Steam without the old feature name ([aa6e3ef](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/aa6e3ef34443eb1ea2edd5a6b25e451597e335cc))
+* **steam:** keep stored email on non guest links, read legacy 409 error, guard queued friend match, keep NOT_GUEST ([d01c33f](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/d01c33f8117a2e1b35842bec79a33ed0d432b672))
+* **steam:** rename SteamLinkManager to SteamIntegrationManager ([68105ed](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/68105ed380a71a121fa1ac8274d8ca278098366d))
+
+
+### Features
+
+* **steam:** name the manager SteamLinkManager ([aa2b2d8](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/aa2b2d8e0a319af8b888bd20b6902368df336561))
+* **steam:** Steam sign in, link, friend match and achievement Steam names ([49e8129](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/49e81296438d33755ce24bba99a33e519a767821))
+
 # [1.17.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.16.0...v1.17.0) (2026-12-01)
 
 
