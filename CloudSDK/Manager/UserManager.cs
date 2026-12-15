@@ -20,9 +20,30 @@ namespace PM.horizOn.Cloud.Manager
     {
         private UserData _currentUser;
 
-        // Tracks the most recent server-reported authStatus so SignInWithApple can detect
-        // USER_NOT_FOUND and fall through to SignUpApple.
         private string _lastAuthStatus;
+
+        /// <summary>Structured status of the latest sign-in or sign-up, or null if unavailable.</summary>
+        public string LastAuthStatus => _lastAuthStatus;
+
+        /// <summary>HTTP status of the latest sign-in or sign-up, or zero before a response.</summary>
+        public long LastAuthHttpStatus { get; private set; }
+
+        private void ResetAuthStatus()
+        {
+            _lastAuthStatus = null;
+            LastAuthHttpStatus = 0;
+        }
+
+        private void RecordAuthStatus(NetworkResponse<AuthResponse> response)
+        {
+            LastAuthHttpStatus = response.StatusCode;
+            string status = response.Data?.authStatus;
+            if (!response.IsSuccess && string.IsNullOrWhiteSpace(status))
+                status = SteamErrorCodes.AuthStatusOf(response.ErrorBody);
+            // A status is a protocol code. Never forward prose as a failure event.
+            _lastAuthStatus = status != null && System.Text.RegularExpressions.Regex.IsMatch(status, @"\A[A-Z][A-Z0-9_]*\z")
+                ? status : null;
+        }
 
         /// <summary>
         /// Get the current authenticated user.
@@ -53,6 +74,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True once signup and anonymous signin establish a session</returns>
         public async Task<bool> SignUpAnonymous(string displayName = null, string anonymousToken = null)
         {
+            ResetAuthStatus();
             // Check if already signed in
             if (IsSignedIn)
             {
@@ -85,6 +107,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signup succeeded, false otherwise</returns>
         public async Task<bool> SignUpEmail(string email, string password, string username = null)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
             {
                 HorizonApp.Log.Error("Email and password are required");
@@ -103,6 +126,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signup succeeded, false otherwise</returns>
         public async Task<bool> SignUpGoogle(string googleAuthorizationCode, string redirectUri = "", string username = null)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(googleAuthorizationCode))
             {
                 HorizonApp.Log.Error("Google authorization code is required");
@@ -124,6 +148,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True on AUTHENTICATED; false otherwise (see HorizonApp.Log for details)</returns>
         public async Task<bool> SignUpApple(string identityToken, string firstName = null, string lastName = null, string username = null)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(identityToken))
             {
                 HorizonApp.Log.Error("Apple identity token is required");
@@ -142,32 +167,22 @@ namespace PM.horizOn.Cloud.Manager
             HorizonApp.Events.Publish(EventKeys.UserSignUpRequested, request);
 
             var response = await HorizonApp.Network.PostAsync<AuthResponse>("/api/v1/app/user-management/signup", request);
-            _lastAuthStatus = response.Data?.authStatus;
+            RecordAuthStatus(response);
 
             if (response.IsSuccess && response.Data != null && !string.IsNullOrEmpty(response.Data.userId))
             {
                 UpdateCurrentUser(response.Data, request.anonymousToken);
                 CacheSession();
 
-                HorizonApp.Log.Info($"User signed up successfully: {response.Data.userId}");
+                HorizonApp.Log.Info("User signed up successfully");
                 HorizonApp.Events.Publish(EventKeys.UserSignUpSuccess, _currentUser);
 
                 return true;
             }
             else
             {
-                // For Apple/Google, prefer the server-reported authStatus so consumers can match
-                // canonical error codes (USER_ALREADY_EXISTS, INVALID_APPLE_TOKEN, etc).
-                string errorPayload = response.Data?.authStatus
-                    ?? response.Error
-                    ?? response.Data?.message;
-
-                if (string.IsNullOrEmpty(errorPayload) && response.StatusCode == 409)
-                {
-                    errorPayload = "USER_ALREADY_EXISTS";
-                }
-
-                HorizonApp.Log.Error($"Signup failed: {errorPayload}");
+                string errorPayload = LastAuthStatus ?? (LastAuthHttpStatus == 409 ? "USER_ALREADY_EXISTS" : "NETWORK_ERROR");
+                HorizonApp.Log.Error($"Signup failed (HTTP {LastAuthHttpStatus})");
                 HorizonApp.Events.Publish(EventKeys.UserSignUpFailed, errorPayload);
 
                 return false;
@@ -184,6 +199,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signin succeeded, false otherwise</returns>
         public async Task<bool> SignInEmail(string email, string password)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
             {
                 HorizonApp.Log.Error("Email and password are required");
@@ -208,6 +224,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signin succeeded, false otherwise</returns>
         public async Task<bool> SignInGoogle(string googleAuthorizationCode, string redirectUri = "")
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(googleAuthorizationCode))
             {
                 HorizonApp.Log.Error("Google authorization code is required");
@@ -231,6 +248,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signin succeeded, false otherwise</returns>
         public async Task<bool> SignInApple(string identityToken)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(identityToken))
             {
                 HorizonApp.Log.Error("Apple identity token is required");
@@ -252,11 +270,12 @@ namespace PM.horizOn.Cloud.Manager
         /// On iOS opens the native ASAuthorizationController sheet via the AuthenticationServices
         /// bridge. On other platforms opens a system-browser OAuth redirect using the customer-
         /// configured Services ID. Harvests the identityToken, attempts SignInApple, and falls
-        /// through to SignUpApple when the server responds USER_NOT_FOUND.
+        /// through to SignUpApple when the server responds HTTP 404 with USER_NOT_FOUND.
         /// </summary>
         /// <returns>True if signin or signup succeeded, false otherwise</returns>
         public async Task<bool> SignInWithApple()
         {
+            ResetAuthStatus();
             HorizonApp.Log.Info("Starting Apple Sign-In end-to-end flow...");
 
             HorizonAppleSignInBridge.AppleAuthResult appleResult;
@@ -264,9 +283,9 @@ namespace PM.horizOn.Cloud.Manager
             {
                 appleResult = await HorizonAppleSignInBridge.RequestSignIn();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                HorizonApp.Log.Error($"Apple Sign-In bridge error: {ex.Message}");
+                HorizonApp.Log.Error("Apple Sign-In bridge error");
                 HorizonApp.Events.Publish(EventKeys.UserSignInFailed, "INVALID_APPLE_TOKEN");
                 return false;
             }
@@ -274,7 +293,7 @@ namespace PM.horizOn.Cloud.Manager
             if (appleResult == null || !appleResult.Success || string.IsNullOrEmpty(appleResult.IdentityToken))
             {
                 string code = appleResult?.ErrorCode ?? "INVALID_APPLE_TOKEN";
-                HorizonApp.Log.Error($"Apple Sign-In failed before backend call: {code}");
+                HorizonApp.Log.Error("Apple Sign-In failed before backend call");
                 HorizonApp.Events.Publish(EventKeys.UserSignInFailed, code);
                 return false;
             }
@@ -287,7 +306,7 @@ namespace PM.horizOn.Cloud.Manager
             }
 
             // If backend says USER_NOT_FOUND, fall through to sign-up.
-            if (string.Equals(_lastAuthStatus, "USER_NOT_FOUND", StringComparison.OrdinalIgnoreCase))
+            if (LastAuthHttpStatus == 404 && LastAuthStatus == "USER_NOT_FOUND")
             {
                 HorizonApp.Log.Info("No existing Apple user, falling through to SignUpApple");
                 return await SignUpApple(appleResult.IdentityToken, appleResult.FirstName, appleResult.LastName);
@@ -303,6 +322,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signin succeeded, false otherwise</returns>
         public async Task<bool> SignInAnonymous(string anonymousToken)
         {
+            ResetAuthStatus();
             if (string.IsNullOrEmpty(anonymousToken))
             {
                 HorizonApp.Log.Error("Anonymous token is required for sign in");
@@ -324,6 +344,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if session was restored, false otherwise</returns>
         public async Task<bool> RestoreAnonymousSession()
         {
+            ResetAuthStatus();
             string cachedToken = GetCachedAnonymousToken();
 
             if (string.IsNullOrEmpty(cachedToken))
@@ -346,6 +367,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <returns>True if signed in, false otherwise</returns>
         public async Task<bool> QuickSignInAnonymous(string displayName = "")
         {
+            ResetAuthStatus();
             if (HasCachedAnonymousToken())
             {
                 return await RestoreAnonymousSession();
@@ -362,28 +384,22 @@ namespace PM.horizOn.Cloud.Manager
             HorizonApp.Events.Publish(EventKeys.UserSignInRequested, request);
 
             var response = await HorizonApp.Network.PostAsync<AuthResponse>("/api/v1/app/user-management/signin", request);
-            _lastAuthStatus = response.Data?.authStatus;
+            RecordAuthStatus(response);
 
             if (response.IsSuccess && response.Data != null && response.Data.authStatus == "AUTHENTICATED")
             {
                 UpdateCurrentUser(response.Data, request.anonymousToken);
                 CacheSession();
 
-                HorizonApp.Log.Info($"User signed in successfully: {response.Data.userId}");
+                HorizonApp.Log.Info("User signed in successfully");
                 HorizonApp.Events.Publish(EventKeys.UserSignInSuccess, _currentUser);
 
                 return true;
             }
             else
             {
-                // Prefer the server-reported authStatus (e.g. USER_NOT_FOUND, INVALID_APPLE_TOKEN)
-                // so consumers receive the canonical error code, not a free-form message.
-                string errorPayload = response.Data?.authStatus
-                    ?? response.Error
-                    ?? response.Data?.message
-                    ?? "NETWORK_ERROR";
-
-                HorizonApp.Log.Error($"Signin failed: {errorPayload}");
+                string errorPayload = LastAuthStatus ?? "NETWORK_ERROR";
+                HorizonApp.Log.Error($"Signin failed (HTTP {LastAuthHttpStatus})");
                 HorizonApp.Events.Publish(EventKeys.UserSignInFailed, errorPayload);
 
                 return false;
@@ -496,7 +512,6 @@ namespace PM.horizOn.Cloud.Manager
                 ? await HorizonApp.Network.PostOnceAsync<AuthResponse>(LinkEndpoint, request)
                 : await HorizonApp.Network.PostAsync<AuthResponse>(LinkEndpoint, request);
             string authStatus = response.Data?.authStatus ?? SteamErrorCodes.AuthStatusOf(response.ErrorBody);
-            _lastAuthStatus = authStatus;
 
             // The session may have been replaced while the request was in flight.
             if (_currentUser == null || _currentUser.UserId != linkedUserId || _currentUser.AccessToken != linkedToken)

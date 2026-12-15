@@ -28,6 +28,7 @@ namespace PM.horizOn.Cloud.Manager
         /// <param name="createIfMissing">Create the user when no user owns this Steam ID</param>
         public async Task<SteamAuthResult> SignInSteam(string ticketHex, string displayName = null, bool createIfMissing = true)
         {
+            ResetAuthStatus();
             if (!IsSteamTicket(ticketHex))
                 return SteamFailure(EventKeys.UserSignInFailed, SteamErrorCodes.InvalidSteamTicket, "Steam sign in");
 
@@ -42,14 +43,14 @@ namespace PM.horizOn.Cloud.Manager
 
             var response = await HorizonApp.Network.PostOnceAsync<AuthResponse>(SignInEndpoint, request);
             AuthResponse data = response.Data;
-            _lastAuthStatus = data?.authStatus ?? SteamErrorCodes.AuthStatusOf(response.ErrorBody);
+            RecordAuthStatus(response);
 
             if (response.IsSuccess && data != null && data.authStatus == "AUTHENTICATED" && !string.IsNullOrEmpty(data.userId))
             {
                 UpdateCurrentUser(data, null, nameof(AuthType.STEAM));
                 CacheSession();
 
-                HorizonApp.Log.Info($"User signed in with Steam: {data.userId} (created: {data.created})");
+                HorizonApp.Log.Info("User signed in with Steam");
                 HorizonApp.Events.Publish(EventKeys.UserSignInSuccess, _currentUser);
 
                 return new SteamAuthResult { IsSuccess = true, Created = data.created, SteamId = data.steamId, UserId = data.userId };

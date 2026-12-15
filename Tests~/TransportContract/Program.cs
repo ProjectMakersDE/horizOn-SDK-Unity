@@ -12,6 +12,7 @@ using PM.horizOn.Cloud.Service;
 using UnityEngine;
 using PM.horizOn.Cloud.Transport;
 
+if (args.Length == 1 && args[0] == "--auth-only") { await AuthContractTests.Run(); return; }
 if (ChatHistoryContractTests.TryRunChild(args)) return;
 if (args.Length == 1 && args[0] == "--chat-only") { ChatHistoryContractTests.Run(); return; }
 if (MatchesJournalContractTests.TryRunChild(args)) return;
@@ -683,3 +684,4 @@ ItemsContractTests.Run();
 
 SharedObjectsContractTests.Run();
 await SteamContractTests.Run();
+await AuthContractTests.Run();

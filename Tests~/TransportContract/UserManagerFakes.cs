@@ -82,7 +82,8 @@ namespace PM.horizOn.Cloud.Core
     {
         private readonly List<EventKeys> _published = new List<EventKeys>();
 
-        public void Publish<T>(EventKeys key, T data) => _published.Add(key);
+        public object LastPayload { get; private set; }
+        public void Publish<T>(EventKeys key, T data) { _published.Add(key); LastPayload = data; }
         public bool WasPublished(EventKeys key) => _published.Contains(key);
         public void Clear() => _published.Clear();
     }
@@ -101,7 +102,8 @@ namespace PM.horizOn.Cloud.Manager
             public string LastName { get; set; }
         }
 
-        public static Task<AppleAuthResult> RequestSignIn() => Task.FromResult<AppleAuthResult>(null);
+        public static AppleAuthResult Result { get; set; }
+        public static Task<AppleAuthResult> RequestSignIn() => Task.FromResult(Result);
     }
 }
 
