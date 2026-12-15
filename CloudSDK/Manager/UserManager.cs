@@ -182,7 +182,7 @@ namespace PM.horizOn.Cloud.Manager
             else
             {
                 string errorPayload = LastAuthStatus ?? (LastAuthHttpStatus == 409 ? "USER_ALREADY_EXISTS" : "NETWORK_ERROR");
-                HorizonApp.Log.Error($"Signup failed (HTTP {LastAuthHttpStatus})");
+                HorizonApp.Log.Error($"Signup failed: HTTP {LastAuthHttpStatus}");
                 HorizonApp.Events.Publish(EventKeys.UserSignUpFailed, errorPayload);
 
                 return false;
@@ -399,7 +399,7 @@ namespace PM.horizOn.Cloud.Manager
             else
             {
                 string errorPayload = LastAuthStatus ?? "NETWORK_ERROR";
-                HorizonApp.Log.Error($"Signin failed (HTTP {LastAuthHttpStatus})");
+                HorizonApp.Log.Error($"Signin failed: HTTP {LastAuthHttpStatus}");
                 HorizonApp.Events.Publish(EventKeys.UserSignInFailed, errorPayload);
 
                 return false;

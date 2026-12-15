@@ -342,7 +342,9 @@ namespace PM.horizOn.Cloud.Service
                             Error = errorMessage
                         });
 
-                        LogService.Instance.Error($"Request failed: {method} {url} - {errorMessage}");
+                        // UserManager reports authentication failures without logging server messages.
+                        if (typeof(TResponse) != typeof(AuthResponse))
+                            LogService.Instance.Error($"Request failed: {method} {url} - {errorMessage}");
                         return NetworkResponse<TResponse>.Failure(errorMessage, responseCode, ParseErrorCode(request), ReadResponseHeaders(request), request.downloadHandler?.text);
                     }
 
@@ -477,6 +479,8 @@ namespace PM.horizOn.Cloud.Service
                     }
                     catch (Exception e)
                     {
+                        if (typeof(TResponse) == typeof(AuthResponse))
+                            return NetworkResponse<TResponse>.Failure("Invalid authentication response", request.responseCode);
                         LogService.Instance.Error($"Failed to deserialize response: {e.Message}");
                         if (IsPrivatePlayerResponse<TResponse>()) LogService.Instance.Error($"Private player response could not be decoded ({responseText.Length} characters)");
                         else LogService.Instance.Error($"Response text was: {responseText}");
@@ -791,6 +795,7 @@ namespace PM.horizOn.Cloud.Service
         }
 
         private static bool IsPrivatePlayerResponse<T>() => typeof(T) == typeof(ValidateGiftCodeResponse) || typeof(T) == typeof(RedeemGiftCodeResponse) || typeof(T) == typeof(ChatLimitsView) || typeof(T) == typeof(ChatOpened) || typeof(T) == typeof(ChatSynced) || typeof(T) == typeof(ChatSent) || typeof(T) == typeof(ChatOperation) || typeof(T) == typeof(ChatReported)
+            || typeof(T) == typeof(AuthResponse)
             || typeof(T) == typeof(InboxSnapshot) || typeof(T) == typeof(InboxClaimResponse)
             || typeof(T) == typeof(LeaderboardRewardStatus) || typeof(T) == typeof(LeaderboardRewardClaimResponse)
             || typeof(T) == typeof(AchievementsSnapshot) || typeof(T) == typeof(AchievementUnlockResponse) || typeof(T) == typeof(AchievementDeliveryResponse) || typeof(T) == typeof(FriendsSnapshot) || typeof(T) == typeof(FriendLookup) || typeof(T) == typeof(SteamFriendMatchResponse)

@@ -7,6 +7,8 @@ using NUnit.Framework;
 using PM.horizOn.Cloud.Core;
 using PM.horizOn.Cloud.Manager;
 using PM.horizOn.Cloud.Objects.Data;
+using PM.horizOn.Cloud.Objects.Network.Requests;
+using PM.horizOn.Cloud.Objects.Network.Responses;
 using PM.horizOn.Cloud.Service;
 using UnityEngine;
 
@@ -69,6 +71,32 @@ namespace PM.horizOn.Cloud.Tests
             }
             PlayerPrefs.DeleteKey("horizOn_UserSession");
             PlayerPrefs.DeleteKey("horizOn_AnonymousToken");
+        }
+
+        [Test]
+        public async Task AppleSignIn_PreservesErrorBodyAndReportsMissingUser()
+        {
+            const string endpoint = "/api/v1/app/user-management/signin";
+            const string json = "{ \"authStatus\": \"USER_NOT_FOUND\", \"message\": \"fixture\" }";
+            var incoming = _listener.GetContextAsync();
+            var post = NetworkService.Instance.PostAsync<AuthResponse>(endpoint,
+                new SignInRequest { type = "APPLE", appleIdentityToken = "fixture" });
+            var context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            await ReadBody(context);
+            await Respond(context, 404, json);
+            var response = await WithTimeout(post, TimeSpan.FromSeconds(5));
+            Assert.That(response.Data, Is.Null);
+            Assert.That(response.ErrorBody, Is.EqualTo(json));
+
+            incoming = _listener.GetContextAsync();
+            var signIn = UserManager.Instance.SignInApple("fixture");
+            context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.RawUrl, Is.EqualTo(endpoint));
+            await ReadBody(context);
+            await Respond(context, 404, json);
+            Assert.That(await WithTimeout(signIn, TimeSpan.FromSeconds(5)), Is.False);
+            Assert.That(UserManager.Instance.LastAuthHttpStatus, Is.EqualTo(404));
+            Assert.That(UserManager.Instance.LastAuthStatus, Is.EqualTo("USER_NOT_FOUND"));
         }
 
         [Test]
