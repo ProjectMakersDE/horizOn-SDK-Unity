@@ -98,6 +98,14 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>The player's best score on the board after the write (0 without a board).</summary>
         public long bestScore;
 
+        /// <summary>Score credited by this action after applying the target bounds.</summary>
+        public long contribution;
+        public ValidatedObjectChange objectChange;
+
+        /// <summary>JsonUtility can also materialize an empty object when the field is missing.</summary>
+        public bool HasObjectChange => objectChange != null && objectChange.revision > 0 && objectChange.amount > 0;
+        public bool replayed;
+
         /// <summary>True when the run set a new best score for the player.</summary>
         public bool isNewHighScore;
 
@@ -520,6 +528,17 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// <summary>The score rows of the API key are full (403). The ticket is used up.</summary>
         public const string ScoreLimitReached = "SCORE_LIMIT_REACHED";
 
+        /// <summary>The server has already accepted the maximum number of contributions for this window.</summary>
+        public const string ContributionLimit = "CONTRIBUTION_LIMIT";
+        public const string InvalidContribution = "INVALID_CONTRIBUTION";
+        public const string ObjectLimitReached = "OBJECT_LIMIT_REACHED";
+        public const string InvalidObjectTarget = "INVALID_OBJECT_TARGET";
+        public const string ScoreBoundRequired = "SCORE_BOUND_REQUIRED";
+
+        /// <summary>A previous run can still affect this goal. Start the new run after settlement.</summary>
+        public const string SettlementPending = "SETTLEMENT_PENDING";
+        public const string PeriodConflict = "PERIOD_CONFLICT";
+
         /// <summary>Plain SubmitScore to a "validated only" board (403). Use SubmitValidated instead.</summary>
         public const string ValidatedSubmitRequired = "VALIDATED_SUBMIT_REQUIRED";
 
@@ -649,5 +668,14 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
             if (!string.IsNullOrEmpty(serverCode)) return serverCode;
             return FromHttpStatus(httpStatus);
         }
+    }
+
+    [Serializable]
+    public class ValidatedObjectChange
+    {
+        public long amount;
+        public long value;
+        public long revision;
+        public bool reached;
     }
 }

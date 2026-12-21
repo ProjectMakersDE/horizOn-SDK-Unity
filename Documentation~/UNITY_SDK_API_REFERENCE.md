@@ -1425,6 +1425,34 @@ if (reward.IsSuccess && reward.Data.status == LeaderboardRewardStatuses.Availabl
 }
 ```
 
+#### Validated contributions and shared goals
+
+A weekly or monthly board can expose `scoreMode` as `SUM`. Existing boards default to `BEST`.
+Bind the run to the board and submit the individual contribution. Configure the per-run maximum in Validated Actions.
+A validated score checks plausibility against the configured rules. It does not prove that the client simulated a fight correctly.
+
+```csharp
+var actions = ValidatedActionsManager.Instance;
+var run = await actions.StartRun("weekly");
+if (run != null)
+{
+    var hit = await actions.SubmitValidated(250, inputLog);
+    if (hit != null)
+    {
+        Debug.Log($"Credited {hit.contribution}, total {hit.bestScore}, rank {hit.rank}");
+        if (hit.HasObjectChange) Debug.Log($"Remaining {hit.objectChange.value}");
+    }
+}
+var bonus = await LeaderboardManager.Instance.GetReward("weekly", community: true);
+if (bonus.IsSuccess && bonus.Data.IsAvailable)
+    await LeaderboardManager.Instance.ClaimReward("weekly", community: true);
+```
+
+With a clamped subtract action and 40 remaining, the server credits 40 of the submitted 250.
+After a timeout retry the same submission while the run is active. A replay returns the original score and target receipt.
+Read `previousResult` on the board after settlement. The optional community bonus is independent of rank and expires at the next boundary.
+
+
 A validated run whose period standings are already final is refused with `409 PERIOD_CLOSED`
 (`ValidatedActionsErrorCodes.PeriodClosed`); discard the run.
 
@@ -2096,7 +2124,10 @@ Helpers: `HasLeaderboard`, `ExpiresAtUtc`, `IsExpired` (device clock, informatio
 | runId | string | The run |
 | leaderboardKey | string | Board written to, empty without a board |
 | score | long | Submitted score (0 without a board) |
-| bestScore | long | Player's row after the write (0 without a board) |
+| bestScore | long | Current best or accumulated period score, zero without a board |
+| contribution | long | Amount actually applied by a protected action, zero for ordinary scores |
+| objectChange | ValidatedObjectChange | Optional applied amount, new value, revision and reached flag |
+| replayed | bool | True if the same ticket returned its existing receipt without another write |
 | isNewHighScore | bool | New best score |
 | rank | long | 1-based rank (0 without a board) |
 | durationSeconds | long | Server-measured duration |

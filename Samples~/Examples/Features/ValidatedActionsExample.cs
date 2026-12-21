@@ -19,7 +19,9 @@ namespace PM.horizOn.Cloud.Examples.Features
     /// before it writes the score.
     /// Setup: import the SDK, set your API key via Window > horizOn > Config Importer, create the
     /// leaderboard in the horizOn Dashboard (key "weekly", optionally "Validated submissions only")
-    /// and, if you like, a rule set under Validated Actions. Attach the script to an empty
+    /// and configure a maximum score per run in Validated Actions for a SUM board.
+    /// Submit only the contribution from this run. The server calculates the total and applies
+    /// any shared goal configured by the project. Attach the script to an empty
     /// GameObject and press Play.
     /// Expected Debug.Log output: "Run started: seed N", then "Run accepted: rank N, sus False" or
     /// "Run rejected: CODE" (for example DURATION_TOO_SHORT when your rules ask for a minimum
@@ -120,6 +122,16 @@ namespace PM.horizOn.Cloud.Examples.Features
 
                 Debug.Log($"[ValidatedActionsExample] Run accepted: rank {result.rank}, best {result.bestScore}, " +
                           $"new high score {result.isNewHighScore}, {result.durationSeconds}s measured by the server, sus {result.sus}");
+
+                if (result.contribution > 0)
+                {
+                    Debug.Log($"[ValidatedActionsExample] Credited {result.contribution}, period total {result.bestScore}, replay {result.replayed}");
+                    if (result.HasObjectChange)
+                    {
+                        var change = result.objectChange;
+                        Debug.Log($"[ValidatedActionsExample] Shared value {change.value} at revision {change.revision}, reached {change.reached}");
+                    }
+                }
 
                 if (result.sus)
                 {

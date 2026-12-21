@@ -187,6 +187,26 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That(PlayerValuesManager.Instance.CurrentState.values[0].balance, Is.EqualTo(600));
         }
 
+        [Test]
+        public async Task CommunityBonus_UsesTheSamePlayerAndNoRank()
+        {
+            var incoming = _listener.GetContextAsync();
+            var status = LeaderboardManager.Instance.GetReward("weekly", community: true);
+            var context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/reward?userId=user-720&community=true"));
+            await Respond(context, 200, AvailableReward.Replace("\"rank\":2,", ""));
+            var reward = await status;
+            Assert.That(reward.Data.IsAvailable, Is.True);
+            Assert.That(reward.Data.rank, Is.Zero);
+            incoming = _listener.GetContextAsync();
+            var claim = LeaderboardManager.Instance.ClaimReward("weekly", community: true);
+            context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            Assert.That(context.Request.RawUrl, Is.EqualTo("/api/v1/app/leaderboards/weekly/reward/claim?community=true"));
+            Assert.That(context.Request.Headers["Authorization"], Is.EqualTo("Bearer session-token-720"));
+            await Respond(context, 200, ClaimBody(false, 2).Replace("\"rank\":2,", ""));
+            Assert.That((await claim).IsSuccess, Is.True);
+        }
+
         [TestCase(404, "NO_REWARD")]
         [TestCase(409, "REWARD_NOT_FINAL")]
         [TestCase(409, "REWARD_CONFLICT")]
