@@ -41,7 +41,10 @@ namespace PM.horizOn.Cloud.Helper
             for (int i = 0; i < boards.Count; i++)
             {
                 var fields = JsonFragments.Object(boards[i]);
-                result.boards[i].period = fields.TryGetValue("period", out var raw) && raw != "null" ? Schedule(raw) : null;
+                var board = result.boards[i];
+                if (string.IsNullOrEmpty(board.scoreMode)) board.scoreMode = "BEST";
+                if (!fields.TryGetValue("previousResult", out var previous) || previous == "null") board.previousResult = null;
+                board.period = fields.TryGetValue("period", out var raw) && raw != "null" ? Schedule(raw) : null;
             }
             return result;
         }

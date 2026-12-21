@@ -323,11 +323,14 @@ namespace PM.horizOn.Cloud.Manager
         /// Check <see cref="LeaderboardRewardStatus.status"/>: only <c>AVAILABLE</c> can be claimed.
         /// </summary>
         /// <param name="boardKey">Board key (required)</param>
-        public async Task<LeaderboardRewardResult> GetReward(string boardKey)
+        public Task<LeaderboardRewardResult> GetReward(string boardKey) => GetReward(boardKey, false);
+
+        /// <summary>Set community to true for the separate contributor bonus after a successful period.</summary>
+        public async Task<LeaderboardRewardResult> GetReward(string boardKey, bool community)
         {
             var user = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser;
             if (!LeaderboardTransportContract.TryCreateRewardStatusEndpoint(
-                    user, HorizonApp.Network.GetSessionToken(), boardKey, out string endpoint, out string localError))
+                    user, HorizonApp.Network.GetSessionToken(), boardKey, out string endpoint, out string localError, community))
             {
                 LastErrorCode = localError;
                 HorizonApp.Log.Error($"Leaderboard reward not requested ({localError})");
@@ -355,11 +358,14 @@ namespace PM.horizOn.Cloud.Manager
         /// <c>RATE_LIMITED</c> after the SDK's own 429 retries, <c>SESSION_REQUIRED</c>, <c>BOARD_KEY_REQUIRED</c>.
         /// </summary>
         /// <param name="boardKey">Board key (required)</param>
-        public async Task<LeaderboardRewardClaimResult> ClaimReward(string boardKey)
+        public Task<LeaderboardRewardClaimResult> ClaimReward(string boardKey) => ClaimReward(boardKey, false);
+
+        /// <summary>Set community to true for the separate contributor bonus after a successful period.</summary>
+        public async Task<LeaderboardRewardClaimResult> ClaimReward(string boardKey, bool community)
         {
             var user = PM.horizOn.Cloud.Manager.UserManager.Instance.CurrentUser;
             if (!LeaderboardTransportContract.TryCreateRewardClaimPlan(
-                    user, HorizonApp.Network.GetSessionToken(), boardKey, out var plan, out string localError))
+                    user, HorizonApp.Network.GetSessionToken(), boardKey, out var plan, out string localError, community))
             {
                 LastErrorCode = localError;
                 HorizonApp.Log.Error($"Leaderboard reward not claimed ({localError})");

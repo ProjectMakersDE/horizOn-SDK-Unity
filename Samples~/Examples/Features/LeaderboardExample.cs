@@ -92,18 +92,25 @@ namespace PM.horizOn.Cloud.Examples.Features
                 Debug.Log("[LeaderboardExample] The board has no previous period yet");
             }
 
-            var reward = await leaderboards.GetReward(boardKey);
+            await ClaimIfAvailable(leaderboards, boardKey, community: false);
+            await ClaimIfAvailable(leaderboards, boardKey, community: true);
+        }
+
+        // Rank and contribution rewards are independent. A player outside the top list can still qualify.
+        private static async System.Threading.Tasks.Task ClaimIfAvailable(LeaderboardManager leaderboards, string boardKey, bool community)
+        {
+            var reward = await leaderboards.GetReward(boardKey, community);
             if (!reward.IsSuccess)
             {
                 Debug.LogWarning($"[LeaderboardExample] Reward status failed: {reward.ErrorCode}");
                 return;
             }
 
-            Debug.Log($"[LeaderboardExample] Reward status: {reward.Data.status} (rank {reward.Data.rank})");
+            Debug.Log($"[LeaderboardExample] Reward status {reward.Data.status}, community {community}");
             if (!reward.Data.IsAvailable) return;
 
             // Only the board key is sent: the server derives rank and amounts. Safe to retry.
-            var claim = await leaderboards.ClaimReward(boardKey);
+            var claim = await leaderboards.ClaimReward(boardKey, community);
             if (claim.IsSuccess)
             {
                 foreach (var value in claim.Data.reward.values)

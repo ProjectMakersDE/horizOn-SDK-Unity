@@ -57,6 +57,11 @@ internal static class LeaderboardContractTests
               && plan.Endpoint == "/api/v1/app/leaderboards/weekly/reward/claim" && plan.UseSessionToken && plan.Request.userId == User, "claim plan");
         string body = JsonUtility.ToJson(plan.Request);
         Check(body == "{\"userId\":\"" + User + "\"}", "claim body carries only the user, never rank or amounts");
+        Check(LeaderboardTransportContract.TryCreateRewardStatusEndpoint(user, Session, "weekly", out var bonus, out _, true)
+              && bonus == "/api/v1/app/leaderboards/weekly/reward?userId=" + User + "&community=true", "community status");
+        Check(LeaderboardTransportContract.TryCreateRewardClaimPlan(user, Session, "weekly", out var community, out _, true)
+              && community.Endpoint == "/api/v1/app/leaderboards/weekly/reward/claim?community=true"
+              && community.UseSessionToken && community.Request.userId == User, "community claim");
         Check(!LeaderboardTransportContract.TryCreateRewardClaimPlan(user, "stale", "weekly", out _, out var sessionError)
               && sessionError == ValidatedActionsErrorCodes.SessionRequired, "claim needs the transport session");
         Check(!LeaderboardTransportContract.TryCreateRewardStatusEndpoint(user, Session, "", out _, out var keyError)
@@ -75,6 +80,11 @@ internal static class LeaderboardContractTests
         var rank = LeaderboardJson.Rank("{\"position\":4,\"username\":\"me\",\"score\":7,\"period\":{\"start\":\"2026-11-01T00:00:00Z\"}}");
         Check(rank.position == 4 && rank.period.start == "2026-11-01T00:00:00Z" && rank.period.end == null, "rank period parsed");
 
+        var sum = LeaderboardJson.Boards("{\"boards\":[{\"key\":\"weekly\",\"scoreMode\":\"SUM\",\"previousResult\":{\"total\":480000,\"participants\":1001,\"nextValue\":960000}}]}").boards[0];
+        Check(sum.scoreMode == "SUM" && sum.previousResult.participants == 1001 && sum.previousResult.nextValue == 960000, "settled SUM result");
+        var submitted = JsonUtility.FromJson<ValidatedSubmitResult>("{\"accepted\":true,\"score\":250,\"bestScore\":1050,\"contribution\":40,\"replayed\":true,\"objectChange\":{\"amount\":40,\"value\":0,\"revision\":11,\"reached\":true}}");
+        Check(submitted.replayed && submitted.bestScore == 1050 && submitted.contribution == 40
+              && submitted.objectChange.reached && submitted.objectChange.revision == 11, "partial contribution receipt");
         var list = LeaderboardJson.Boards("{\"boards\":[{\"key\":\"plain\",\"name\":\"Plain\"},{\"key\":\"weekly\",\"name\":\"Weekly\",\"period\":{\"type\":\"WEEKLY\",\"weekday\":1,\"hour\":0," +
             "\"current\":{\"start\":\"2026-11-30T00:00:00Z\",\"end\":\"2026-12-07T00:00:00Z\"}," +
             "\"previous\":{\"start\":\"2026-11-23T00:00:00Z\",\"end\":\"2026-11-30T00:00:00Z\",\"finalAt\":\"2026-11-30T00:05:00Z\",\"standingsFinal\":false}," +
@@ -148,6 +158,11 @@ internal static class LeaderboardContractTests
         var reward = await manager.GetReward("weekly");
         Check(reward.IsSuccess && reward.Data.IsAvailable && reward.Data.rank == 2 && session
               && url == "/api/v1/app/leaderboards/weekly/reward?userId=" + User, "reward status with session");
+
+        Answer(NetworkResponse<LeaderboardRewardStatus>.Success(LeaderboardJson.RewardStatus(Available.Replace("\"rank\":2", "\"rank\":null"))));
+        var bonus = await manager.GetReward("weekly", community: true);
+        Check(bonus.IsSuccess && bonus.Data.IsAvailable && bonus.Data.rank == 0 && session
+              && url.EndsWith("&community=true", StringComparison.Ordinal), "rankless bonus with session");
 
         // Claim success adopts the balance snapshot.
         string claimedReward = Available.Replace("AVAILABLE", "CLAIMED").Replace("\"claimableUntil\":\"2026-12-07T00:00:00Z\"", "\"claimedAt\":\"2026-11-30T01:00:00Z\"");
