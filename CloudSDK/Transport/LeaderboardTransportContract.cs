@@ -82,7 +82,8 @@ namespace PM.horizOn.Cloud.Transport
             string transportSessionToken,
             string boardKey,
             out string endpoint,
-            out string errorCode)
+            out string errorCode,
+            bool community = false)
         {
             endpoint = null;
             if (!TryCheckRewardCall(user, transportSessionToken, boardKey, out string normalizedBoardKey, out errorCode))
@@ -90,7 +91,7 @@ namespace PM.horizOn.Cloud.Transport
                 return false;
             }
 
-            endpoint = $"{BoardPath(normalizedBoardKey)}/reward?userId={Uri.EscapeDataString(user.UserId)}";
+            endpoint = $"{BoardPath(normalizedBoardKey)}/reward?userId={Uri.EscapeDataString(user.UserId)}" + (community ? "&community=true" : "");
             return true;
         }
 
@@ -102,7 +103,8 @@ namespace PM.horizOn.Cloud.Transport
             string transportSessionToken,
             string boardKey,
             out LeaderboardRewardClaimPlan plan,
-            out string errorCode)
+            out string errorCode,
+            bool community = false)
         {
             plan = null;
             if (!TryCheckRewardCall(user, transportSessionToken, boardKey, out string normalizedBoardKey, out errorCode))
@@ -111,7 +113,7 @@ namespace PM.horizOn.Cloud.Transport
             }
 
             plan = new LeaderboardRewardClaimPlan(
-                $"{BoardPath(normalizedBoardKey)}/reward/claim",
+                $"{BoardPath(normalizedBoardKey)}/reward/claim" + (community ? "?community=true" : ""),
                 new LeaderboardRewardClaimRequest { userId = user.UserId });
             return true;
         }

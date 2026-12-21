@@ -104,6 +104,26 @@ namespace PM.horizOn.Cloud.Tests
         }
 
         [Test]
+        public async Task SumReceipt_ReportsPartialCreditAndNeverSendsTheSharedTarget()
+        {
+            SetCurrentRun(new ValidatedRun { runId = "run-883", ticket = Ticket, leaderboardKey = "weekly" });
+            var incoming = _listener.GetContextAsync();
+            var sent = ValidatedActionsManager.Instance.SubmitValidated(250, Encoding.ASCII.GetBytes("abc"));
+            var context = await WithTimeout(incoming, TimeSpan.FromSeconds(5));
+            string body = await ReadBody(context);
+            Assert.That(body, Does.Contain("\"score\":250"));
+            Assert.That(body, Does.Not.Contain("objectId"));
+            Assert.That(body, Does.Not.Contain("bestScore"));
+            await Respond(context, 200, "{\"accepted\":true,\"runId\":\"run-883\",\"score\":250,\"bestScore\":1050,\"rank\":1," +
+                "\"contribution\":40,\"replayed\":true,\"objectChange\":{\"amount\":40,\"value\":0,\"revision\":7,\"reached\":true}}");
+            var result = await sent;
+            Assert.That(result.bestScore, Is.EqualTo(1050));
+            Assert.That(result.HasObjectChange && result.objectChange.reached && result.replayed, Is.True);
+            Assert.That(result.contribution, Is.EqualTo(40));
+            Assert.That(result.objectChange.revision, Is.EqualTo(7));
+        }
+
+        [Test]
         public void EndsRun_MatchesTheSingleUseTicketRules()
         {
             Assert.That(ValidatedActionsTransportContract.EndsRun(200, null), Is.True);
@@ -177,6 +197,7 @@ namespace PM.horizOn.Cloud.Tests
             Assert.That(result.accepted, Is.True);
             Assert.That(result.rank, Is.EqualTo(17));
             Assert.That(result.bestScore, Is.EqualTo(21000));
+            Assert.That(result.HasObjectChange, Is.False);
             Assert.That(result.durationSeconds, Is.EqualTo(734));
             Assert.That(result.state, Is.Not.Null, "JSON null state must read as an empty state");
             Assert.That(result.state.IsEmpty, Is.True);

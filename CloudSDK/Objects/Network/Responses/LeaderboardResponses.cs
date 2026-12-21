@@ -100,6 +100,8 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
         /// A plain <c>SubmitScore</c> to it fails with <c>VALIDATED_SUBMIT_REQUIRED</c>.
         /// </summary>
         public bool validatedOnly;
+        public string scoreMode = "BEST";
+        public LeaderboardPeriodResult previousResult;
 
         public string createdAt;
         public string updatedAt;
@@ -293,5 +295,21 @@ namespace PM.horizOn.Cloud.Objects.Network.Responses
 
         /// <summary>Local: a previous period or reward call without a board key (no request was sent).</summary>
         public const string BoardKeyRequired = "BOARD_KEY_REQUIRED";
+    }
+
+    /// <summary>Settled progress including contributors outside the top list.</summary>
+    [Serializable]
+    public class LeaderboardPeriodResult
+    {
+        public long startValue;
+        public long total;
+        public long participants;
+        public double average;
+        public long highest;
+        public long durationSeconds;
+        public string goalAt;
+        public long elapsedSeconds;
+        public long nextValue;
+        public string error;
     }
 }
