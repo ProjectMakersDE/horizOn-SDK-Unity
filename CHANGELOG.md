@@ -1,3 +1,10 @@
+# [1.19.0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.18.1...v1.19.0) (2026-12-21)
+
+
+### Features
+
+* **leaderboards:** expose validated contributions, period results and community rewards (TASK-1307 to TASK-1309) ([11c7fa0](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/commit/11c7fa00130f4ed02f6b589e7a66c256f451dab3))
+
 ## [1.18.1](https://github.com/ProjectMakersDE/horizOn-SDK-Unity/compare/v1.18.0...v1.18.1) (2026-12-14)
 
 
