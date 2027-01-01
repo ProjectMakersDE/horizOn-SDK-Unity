@@ -72,8 +72,8 @@ another account. Keep any existing anonymous token and restore that identity bef
 {
   "type": "EMAIL | ANONYMOUS | GOOGLE",
   "username": "string (max 30 chars, optional)",
-  "email": "string (max 40 chars, required for EMAIL)",
-  "password": "string (4-32 chars, required for EMAIL)",
+  "email": "string (max 254 chars, required for EMAIL)",
+  "password": "string (8-128 chars, required for EMAIL)",
   "anonymousToken": "string (max 32 chars, for ANONYMOUS)",
   "googleAuthorizationCode": "string (max 2000 chars, for GOOGLE)",
   "googleRedirectUri": "string (for GOOGLE, empty string for mobile apps)"
